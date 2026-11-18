@@ -220,10 +220,12 @@ class CatalogService:
         }
 
     async def hybrid(self, q: str, category: str | None = None, filters: dict | None = None, persona_id: str | None = None,
-                     limit: int = 6, intents: list[dict] | None = None, query_vector: list[float] | None = None) -> dict:
+                     limit: int = 6, intents: list[dict] | None = None, query_vector: list[float] | None = None,
+                     rerank: bool | None = None) -> dict:
         """
         Hybrid retrieval for RAG: one $rankFusion round trip when the cluster supports it (8.0+),
         otherwise results-only $vectorSearch + $search (no facets/count) fused with RRF in app code.
+        `rerank`: None = server default (on when a reranker is configured); False skips the rerank stage.
         """
         filters = filters or {}
         persona = resolve_persona(self.profile, persona_id)
@@ -235,7 +237,8 @@ class CatalogService:
         weights = {'vector': 1, 'keyword': 1, 'attributes': 1, **((self.profile.get('rag') or {}).get('hybridWeights') or {})}
         intent_list = [{'path': i['path'], 'value': i['value']} for i in intents or []]
         common = {'category': category, 'filters': filters}
-        fetch_limit = limit * self._rerank_depth if self.reranker else limit
+        use_rerank = bool(self.reranker) and rerank is not False
+        fetch_limit = limit * self._rerank_depth if use_rerank else limit
         if self.engine.hybrid_search:
             r = await self.engine.hybrid_search(q=q, lexical_query=lexical_query, query_vector=query_vector, limit=fetch_limit, plan=plan,
                                                 weights=weights, intents=intent_list, **common)
@@ -262,7 +265,11 @@ class CatalogService:
             debug = {'executedBy': f'{where} — 2 parallel queries, weighted reciprocal rank fusion in app code (k=60)',
                      'roundTrips': 3 if intent_list else 2, 'lexicalQuery': lexical_query, 'weights': weights, 'intents': intent_list,
                      'vector': v['debug'], 'keyword': k['debug'], **({'attributes': a['debug']} if a.get('debug') else {})}
-        items, rerank_debug = await self._rerank_items(q, items, limit)
+        if use_rerank:
+            items, rerank_debug = await self._rerank_items(q, items, limit)
+        else:
+            items = items[:limit]
+            rerank_debug = {'model': self.reranker.model, 'skipped': 'disabled for this request'} if self.reranker else None
         if rerank_debug:
             debug = {**debug, 'rerank': rerank_debug}
         shaped = await self.shape_all([{'doc': i['doc'], 'score': i['score']} for i in items], persona)

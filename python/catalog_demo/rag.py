@@ -134,7 +134,7 @@ class Rag:
         self.simulated = generator is None
 
     async def ask(self, q: str = '', category: str | None = None, filters: dict | None = None, persona_id: str | None = None,
-                  intents: list[dict] | None = None, query_vector: list[float] | None = None) -> dict:
+                  intents: list[dict] | None = None, query_vector: list[float] | None = None, rerank: bool | None = None) -> dict:
         filters = filters or {}
         profile, svc = self.profile, self.svc
         question = (q or '').strip()
@@ -151,7 +151,7 @@ class Rag:
         if svc.is_identifier(question):
             return {**(await svc.search(q=question, persona_id=persona_id)), 'kind': 'identifier'}
         h = await svc.hybrid(q=question, category=category, filters=filters, persona_id=persona_id, limit=self.top_k,
-                             intents=intents or [], query_vector=query_vector)
+                             intents=intents or [], query_vector=query_vector, rerank=rerank)
         items = h['items']
         prompt = build_prompt(profile, question, items)
         t1 = time.monotonic()

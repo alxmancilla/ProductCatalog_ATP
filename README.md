@@ -135,6 +135,8 @@ If you change the embedding provider, run steps 3–4 again, because the vector 
 
 When `VOYAGE_API_KEY` is set, semantic and hybrid (RAG) retrieval add a second stage: fetch 3× the requested results, then re-score them with Voyage AI **`rerank-3`** (a cross-encoder that reads the query and each product's embedding text together) and keep the best. Each result keeps its first-stage score (`similarity` / `rrf`) and gains `rerankScore`; `debug.rerank` shows the model, candidate count and latency. If the rerank call fails, results come back in first-stage order. Settings: `RERANK=off`, `VOYAGE_RERANK_MODEL` (`rerank-3` or `rerank-3-lite`), `RERANK_CANDIDATES_FACTOR` (default 3). Keyword search and exact identifier lookups are not reranked.
 
+**Per-request switch (Smart search and Ask/RAG):** in presenter mode, a **Rerank** checkbox appears next to the badges when a reranker is configured. Toggling it re-runs the current Smart or Ask query with or without the rerank stage, so you can compare live. Over the API, add `rerank=0` or `rerank=1` to `/api/find` and `/api/ask`; without it the server default applies (on when `VOYAGE_API_KEY` is set and `RERANK` isn't `off`). When skipped, `debug.rerank` says `"skipped": "disabled for this request"`.
+
 Measured on Atlas (Nov 17 2026: MongoDB 9.0.7, `voyage-4-large` documents, scalar-quantized vector index, 701 SKUs, `uv run scripts/eval_semantic.py`, 7 labeled queries):
 
 | Retrieval | Without reranking | With `rerank-3` |
@@ -153,7 +155,7 @@ Reranking adds about 250 ms per query (15 candidates → 5). For smart search, t
 | `profiles/northwind-outdoor/` | Compact fictional non-pharma profile |
 | `python/catalog_demo/` | **Default implementation:** profile loader, generator, validator, embeddings, pipelines, Atlas & mock engines, access rules, FastAPI server |
 | `python/scripts/` | `seed.py` (`--count`, `--dry-run`), `create_indexes.py`, `print_indexes.py`, `eval_semantic.py`, `sap_sync.py`, `atlas_smoke.py` |
-| `python/tests/` | 93 pytest checks |
+| `python/tests/` | 96 pytest checks |
 | `public/` | Demo UI (accessible labels, ARIA combobox autocomplete, loading/empty/error states) |
 | `atlas/masters-pharma/` | Generated index, validator, and synonym definitions (1024-dim Voyage and 512-dim local vector indexes; regenerate with `print_indexes.py`) |
 | `docs/DEMO_SCRIPT.md` | 6-minute presenter script |
@@ -165,7 +167,7 @@ Reranking adds about 250 ms per query (15 candidates → 5). For smart search, t
 
 ## Test results
 
-**Python (Nov 17 2026):** `uv run pytest` → **93/93 pass** (about 5 s, mock mode). When it was ported from an earlier Node.js version (since removed), it was checked to match it:
+**Python (Nov 17 2026):** `uv run pytest` → **96/96 pass** (about 5 s, mock mode). When it was ported from an earlier Node.js version (since removed), it was checked to match it:
 - Same profile and seed produce the same products, offers and reorder lists (3,000 products, 6,000 offers), and the simulated embeddings are bit-for-bit identical.
 - 25 API requests in mock mode return the same JSON (rankings, facets, debug pipelines), except timing fields.
 - All 8 generated Atlas definition files and the versioned index names are identical.

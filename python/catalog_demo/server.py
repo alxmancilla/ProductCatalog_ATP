@@ -67,6 +67,12 @@ def _parse(ctx: Context, request: Request) -> dict:
     return {'q': qp.get('q') or '', 'category': qp.get('category') or None, 'filters': filters, 'page': page}
 
 
+def _rerank_param(request: Request) -> bool | None:
+    """`rerank=0|1` (also false/true/off/on); absent = server default."""
+    v = (request.query_params.get('rerank') or '').lower()
+    return True if v in ('1', 'true', 'on') else False if v in ('0', 'false', 'off') else None
+
+
 def build_app(ctx: Context | None = None, env: Mapping[str, str] | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -123,7 +129,7 @@ def build_app(ctx: Context | None = None, env: Mapping[str, str] | None = None) 
     @app.get('/api/find')
     async def find(request: Request):
         ctx = c(request)
-        return send(200, await ctx.ux.find(**_parse(ctx, request), persona_id=persona(request)))
+        return send(200, await ctx.ux.find(**_parse(ctx, request), persona_id=persona(request), rerank=_rerank_param(request)))
 
     @app.get('/api/reorder')
     async def reorder(request: Request):
@@ -139,7 +145,8 @@ def build_app(ctx: Context | None = None, env: Mapping[str, str] | None = None) 
     async def ask(request: Request):
         ctx = c(request)
         p = _parse(ctx, request)
-        return send(200, await ctx.rag.ask(q=p['q'], category=p['category'], filters=p['filters'], persona_id=persona(request)))
+        return send(200, await ctx.rag.ask(q=p['q'], category=p['category'], filters=p['filters'], persona_id=persona(request),
+                                           rerank=_rerank_param(request)))
 
     @app.get('/api/semantic')
     async def semantic(request: Request):

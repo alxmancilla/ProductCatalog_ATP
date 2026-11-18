@@ -105,7 +105,7 @@ class Experience:
         return task
 
     async def find(self, q: str = '', category: str | None = None, filters: dict | None = None, page: int = 1,
-                   persona_id: str | None = None) -> dict:
+                   persona_id: str | None = None, rerank: bool | None = None) -> dict:
         filters = filters or {}
         svc, profile = self.svc, self.profile
         query = (q or '').strip()
@@ -123,7 +123,7 @@ class Experience:
                 vector_task.cancel()
                 raise
             r = await self.rag.ask(q=query, category=category, filters=filters, persona_id=persona_id, intents=intents,
-                                   query_vector=await vector_task)
+                                   query_vector=await vector_task, rerank=rerank)
             return {**r, 'facets': facets,
                     'strategy': {'id': 'answer', 'label': 'Answer from catalog content (hybrid retrieval + grounded generation)'},
                     'suggestions': [] if r.get('blocked') else intents, 'ms': _ms_since(t0)}
@@ -138,7 +138,7 @@ class Experience:
                 vector_task.cancel()
                 raise
             h = await svc.hybrid(q=query, category=category, filters=filters, persona_id=persona_id, limit=24, intents=suggestions,
-                                 query_vector=await vector_task)
+                                 query_vector=await vector_task, rerank=rerank)
             recognised = ', '.join(x['label'] for x in suggestions)
             return {
                 'kind': 'hybrid', 'query': query, 'total': len(h['items']), 'items': h['items'], 'facets': facets, 'access': h['access'],
@@ -150,7 +150,7 @@ class Experience:
             }
         r = await svc.search(q=query, category=category, filters=filters, page=page, persona_id=persona_id)
         if query and r['total'] == 0:
-            h, facets = await asyncio.gather(svc.hybrid(q=query, category=category, filters=filters, persona_id=persona_id, limit=24),
+            h, facets = await asyncio.gather(svc.hybrid(q=query, category=category, filters=filters, persona_id=persona_id, limit=24, rerank=rerank),
                                              self.browse_facets(category, filters))
             relaxed = [{'path': p, 'values': v} for p, v in filters.items()]
             return {
