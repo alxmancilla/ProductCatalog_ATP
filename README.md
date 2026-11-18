@@ -135,6 +135,16 @@ If you change the embedding provider, run steps 3–4 again, because the vector 
 
 When `VOYAGE_API_KEY` is set, semantic and hybrid (RAG) retrieval add a second stage: fetch 3× the requested results, then re-score them with Voyage AI **`rerank-3`** (a cross-encoder that reads the query and each product's embedding text together) and keep the best. Each result keeps its first-stage score (`similarity` / `rrf`) and gains `rerankScore`; `debug.rerank` shows the model, candidate count and latency. If the rerank call fails, results come back in first-stage order. Settings: `RERANK=off`, `VOYAGE_RERANK_MODEL` (`rerank-3` or `rerank-3-lite`), `RERANK_CANDIDATES_FACTOR` (default 3). Keyword search and exact identifier lookups are not reranked.
 
+Measured on Atlas (Nov 17 2026: MongoDB 9.0.7, `voyage-4-large` documents, scalar-quantized vector index, 701 SKUs, `uv run scripts/eval_semantic.py`, 7 labeled queries):
+
+| Retrieval | Without reranking | With `rerank-3` |
+|---|---|---|
+| Pure vector | hit@1 6/7, P@5 0.80 | **hit@1 7/7, P@5 0.89** |
+| Hybrid (`$rankFusion`) | hit@1 6/7, P@5 0.80 | **hit@1 7/7, P@5 0.89** |
+| Smart (hybrid + recognised attributes) | hit@1 7/7, P@5 **0.89** | hit@1 7/7, P@5 0.86 |
+
+Reranking adds about 250 ms per query (15 candidates → 5). For smart search, the recognised-attribute signal already does much of what the reranker does; one query ("repackaging medications into blister cards") drops from 0.8 to 0.6. `uv run scripts/atlas_smoke.py`: **29/29**.
+
 ## Deliverables in this repo
 
 | Path | What |

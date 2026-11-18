@@ -66,7 +66,9 @@ async def test_sample_sap_delta(masters):
     assert upd['doc']['sku'] == 'MP-100001'
     assert upd['reembed'] is True
     assert upd['doc']['attributes']['strength'] == '5 mg'
-    assert next(u for u in plan['upserts'] if u['op'] == 'insert')['doc']['sku'] == 'MP-199001'
+    ins = next(u for u in plan['upserts'] if u['op'] == 'insert')['doc']
+    assert ins['sku'] == 'MP-199001'
+    assert ins['title'] == ins['name'], 'inserted products need a title (browse sort)'
     assert [d['_id'] for d in plan['deactivations']] == ['MP-100002']
     assert 'dosageForm' in ','.join(plan['rejected'][0]['problems'])
 
@@ -143,3 +145,4 @@ async def test_http_ask_and_status(http):
     assert 'SIMULATED' in (await http.get('/api/status')).json()['ragLabel']
     r = (await http.get('/api/ask', params={'q': 'prefilled syringe vaccines'})).json()
     assert r['answer'] and r['citations']
+

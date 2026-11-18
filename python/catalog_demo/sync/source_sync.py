@@ -79,6 +79,9 @@ async def plan_source_sync(profile: dict, records: list[dict], get_existing: Cal
         }
         doc = _deep_merge(base, patch)
         doc['_id'] = (existing or {}).get('_id') or doc.get('sku')
+        # Shopper-facing title drives browse sort; source systems usually send only a description.
+        if not doc.get('title') and doc.get('name'):
+            doc['title'] = doc['name']
         prev_sources = (existing or {}).get('sources') or {}
         doc['sources'] = {**prev_sources, sor['key']: {**(prev_sources.get(sor['key']) or {}), 'system': sor['label'], 'materialNumber': key,
                                                        'materialType': rec.get('MTART') or sor.get('materialType'), 'plant': sor.get('plant'),

@@ -9,7 +9,7 @@ import re
 
 # Bump when the product document shape changes; readers/migrations branch on it (schema-versioning pattern).
 SCHEMA_VERSION = 1
-CORE_REQUIRED = ['_id', 'schemaVersion', 'productId', 'sku', 'retailerId', 'category', 'name', 'description',
+CORE_REQUIRED = ['_id', 'schemaVersion', 'productId', 'sku', 'retailerId', 'category', 'name', 'title', 'description',
                  'attributes', 'status', 'updatedAt']
 
 
