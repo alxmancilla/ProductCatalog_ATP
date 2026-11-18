@@ -2,7 +2,7 @@ const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const state = {
-  profile: null, status: null, persona: 'public', mode: 'smart', presenter: false, rerank: true,
+  profile: null, status: null, persona: 'public', mode: 'smart', presenter: false, rerank: {},
   q: '', category: '', filters: {}, page: 1, last: null, lastSku: null, lastFamily: null, categories: [],
 };
 
@@ -87,8 +87,9 @@ async function boot() {
     if ($('#detail').open && state.lastFamily) openFamily(state.lastFamily, state.lastSku);
   });
   $('#presenterToggle').addEventListener('change', (e) => setPresenter(e.target.checked));
+  state.rerank = { ...(state.status?.reranker?.defaults || {}) };
   $('#rerankModel').textContent = state.status?.reranker ? `(${state.status.reranker.id.replace(/^voyage:/, '')})` : '';
-  $('#rerankToggle').addEventListener('change', (e) => { state.rerank = e.target.checked; if (state.q && RERANK_MODES.includes(state.mode)) run(); });
+  $('#rerankToggle').addEventListener('change', (e) => { state.rerank[state.mode] = e.target.checked; if (state.q && RERANK_MODES.includes(state.mode)) run(); });
   $('#tabSmart').addEventListener('click', () => setMode('smart'));
   $('#tabKeyword').addEventListener('click', () => setMode('keyword'));
   $('#tabSemantic').addEventListener('click', () => setMode('semantic'));
@@ -113,6 +114,7 @@ const RERANK_MODES = ['smart', 'semantic', 'ask'];
 // Only shown where it has an effect: presenter mode, a configured reranker, and a reranked tab.
 function updateRerankSwitch() {
   $('#rerankSwitch').hidden = !state.presenter || !state.status?.reranker || !RERANK_MODES.includes(state.mode);
+  $('#rerankToggle').checked = !!state.rerank[state.mode];
 }
 
 function setPresenter(on) {
@@ -176,7 +178,7 @@ async function run() {
   try {
     const params = { q: state.q, category: state.category, page: state.page, ...filterParams() };
     let r;
-    const rr = state.status?.reranker ? { rerank: state.rerank ? '1' : '0' } : {};
+    const rr = state.status?.reranker ? { rerank: state.rerank[state.mode] ? '1' : '0' } : {};
     if (state.mode === 'smart') r = await api('/api/find', { ...params, ...rr });
     else if ((state.mode === 'semantic' || state.mode === 'ask') && state.q) {
       const [x, browse] = await Promise.all([api(state.mode === 'ask' ? '/api/ask' : '/api/semantic', { ...params, ...rr }), api('/api/search', { category: state.category, ...filterParams() })]);

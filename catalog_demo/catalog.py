@@ -41,6 +41,10 @@ class CatalogService:
         self.profile, self.env, self.mode, self.embedder, self.engine = profile, env, mode, embedder, engine
         self.reranker = reranker
         self._rerank_depth = int(env.get('RERANK_CANDIDATES_FACTOR') or 3)
+        # Per-surface defaults when a request doesn't say. Smart search is off by default: on Atlas its
+        # recognised-attribute signal already does most of the reranker's work (P@5 0.89 without, 0.86 with).
+        self.rerank_defaults = {'smart': (env.get('RERANK_SMART') or 'off').lower() in ('on', 'true', '1'),
+                                'semantic': True, 'ask': True} if reranker else {}
         cat = profile['catalog']
         self._sku_re = re.compile(cat['skuPattern'], re.I)
         self._id_re = re.compile(f"^{cat['productIdPrefix']}-\\d+$", re.I)
@@ -55,7 +59,7 @@ class CatalogService:
             'vectorLabel': (('Atlas Vector Search over SIMULATED local embeddings' if embedder.simulated else f'Atlas Vector Search · {embedder.label}')
                             if atlas else f'SIMULATED vector search (local cosine scan) · {embedder.label}'),
             'embedder': {'id': embedder.id, 'dims': embedder.dims, 'simulated': embedder.simulated, 'label': embedder.label},
-            'reranker': {'id': reranker.id, 'label': reranker.label} if reranker else None,
+            'reranker': {'id': reranker.id, 'label': reranker.label, 'defaults': self.rerank_defaults} if reranker else None,
             'accessModel': (('least-privilege DB users (public: products only · account: + offers/account lists)' if engine.leastPrivilege
                              else 'single DB user (MONGODB_URI) — set MONGODB_URI_PUBLIC/_ACCOUNT for DB-enforced boundary')
                             if atlas else 'mock mode (in-process)'),

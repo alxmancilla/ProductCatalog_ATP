@@ -10,7 +10,7 @@ The application decides *who* is entitled (demo persona, or a verified identity 
 | `catalog_account_app` | custom `catalogAccountRead` | `find` on `products`, `offers`, `account_lists`, `catalog_meta` | App: only after an entitled persona is resolved (offers, family `$lookup`, reorder list) |
 | `catalog_writer` | `readWrite` + `dbAdmin` on the demo DB | Write data, validators, B-tree and search indexes | `seed.py`, `sap_sync.py`, `create_indexes.py` |
 
-The app opens **two connection pools** (`python/catalog_demo/engines/atlas.py`). Verified on Atlas (`uv run scripts/atlas_smoke.py`):
+The app opens **two connection pools** (`catalog_demo/engines/atlas.py`). Verified on Atlas (`uv run scripts/atlas_smoke.py`):
 - `catalog_public_app` reading `offers` → `Unauthorized`.
 - `catalog_account_app` writing anything → `Unauthorized`.
 - None of the three users can read other databases on the cluster.

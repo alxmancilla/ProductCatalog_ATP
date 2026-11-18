@@ -110,6 +110,7 @@ class Experience:
         svc, profile = self.svc, self.profile
         query = (q or '').strip()
         t0 = time.monotonic()
+        smart_rerank = rerank if rerank is not None else svc.rerank_defaults.get('smart', False)
         if query and svc.is_identifier(query):
             r = await svc.search(q=query, persona_id=persona_id)
             return {**r, 'strategy': {'id': 'identifier', 'label': 'Exact identifier lookup'}, 'suggestions': [], 'ms': _ms_since(t0)}
@@ -138,7 +139,7 @@ class Experience:
                 vector_task.cancel()
                 raise
             h = await svc.hybrid(q=query, category=category, filters=filters, persona_id=persona_id, limit=24, intents=suggestions,
-                                 query_vector=await vector_task, rerank=rerank)
+                                 query_vector=await vector_task, rerank=smart_rerank)
             recognised = ', '.join(x['label'] for x in suggestions)
             return {
                 'kind': 'hybrid', 'query': query, 'total': len(h['items']), 'items': h['items'], 'facets': facets, 'access': h['access'],
@@ -150,7 +151,7 @@ class Experience:
             }
         r = await svc.search(q=query, category=category, filters=filters, page=page, persona_id=persona_id)
         if query and r['total'] == 0:
-            h, facets = await asyncio.gather(svc.hybrid(q=query, category=category, filters=filters, persona_id=persona_id, limit=24, rerank=rerank),
+            h, facets = await asyncio.gather(svc.hybrid(q=query, category=category, filters=filters, persona_id=persona_id, limit=24, rerank=smart_rerank),
                                              self.browse_facets(category, filters))
             relaxed = [{'path': p, 'values': v} for p, v in filters.items()]
             return {

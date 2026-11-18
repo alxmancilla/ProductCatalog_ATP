@@ -88,7 +88,12 @@ async def test_rerank_switch_smart_and_rag(masters):
     smart = await ux.find('sealed single doses for long term care facilities', rerank=False)
     assert smart['strategy']['id'] == 'hybrid' and smart['debug']['rerank'].get('skipped')
     smart = await ux.find('sealed single doses for long term care facilities')
+    assert smart['debug']['rerank'].get('skipped'), 'Smart search reranking is off by default'
+    smart = await ux.find('sealed single doses for long term care facilities', rerank=True)
     assert smart['debug']['rerank']['model'] == 'fake' and 'skipped' not in smart['debug']['rerank']
+    assert svc.status['reranker']['defaults'] == {'smart': False, 'semantic': True, 'ask': True}
+    on_env = await create_catalog_service(masters, {**ENV, 'RERANK_SMART': 'on'}, reranker=fake)
+    assert on_env.rerank_defaults['smart'] is True
     ask_off = await rag.ask('which products come in sealed single doses?', rerank=False)
     assert ask_off['debug']['retrieval']['rerank'].get('skipped')
     ask_on = await rag.ask('which products come in sealed single doses?', rerank=True)

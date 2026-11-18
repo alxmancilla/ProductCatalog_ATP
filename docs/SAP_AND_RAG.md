@@ -27,7 +27,7 @@ What does **not** change: SAP remains the system of record. Atlas holds a read-o
 
 Each product carries `sources.sap = { system, materialNumber, materialType, plant, salesOrg, syncedAt }`, shown on the detail page.
 
-## 3. Sync pattern (`python/catalog_demo/sync/source_sync.py`, `uv run scripts/sap_sync.py`)
+## 3. Sync pattern (`catalog_demo/sync/source_sync.py`, `uv run scripts/sap_sync.py`)
 
 For each delta record:
 1. **Map** the record through the `fieldMap` and normalize `MATNR`.
@@ -41,7 +41,7 @@ Sample: `profiles/masters-pharma/sap-delta.sample.json` → 1 update with re-emb
 
 **Production delivery options to decide with the customer** (not implemented): SAP IDoc (MATMAS) or OData/CDS extraction → SAP Integration Suite, Kafka or an ETL tool → a sync worker (this logic) → Atlas. Alternatively, land raw records in a staging collection and have a change stream or Atlas Stream Processing apply them. Prices and inventory follow the same pattern into `offers`. Atlas does not connect to SAP by itself.
 
-## 4. Optional RAG step (`python/catalog_demo/rag.py`, UI tab "Ask (RAG)", `GET /api/ask`)
+## 4. Optional RAG step (`catalog_demo/rag.py`, UI tab "Ask (RAG)", `GET /api/ask`)
 
 1. **Guardrails first:** the profile's `contentPolicy` refuses clinical, equivalence and substitution questions before any retrieval or LLM call. An identifier in the question goes to exact lookup.
 2. **Retrieve (hybrid):** `$vectorSearch` (semantic) **and** `$search` (lexical, so names like "atorvastatin" and counts like "1000" match exactly) run with the same structured filters.

@@ -6,16 +6,15 @@ A runnable proof of concept showing how MongoDB Atlas supports a **flexible prod
 
 ## Implementations
 
-The demo is implemented in **Python** in [`python/`](python/README.md). It uses the shared `profiles/`, `public/` (the browser UI), `atlas/` and `.env` in the repository root. All commands below run from `python/`.
+The demo is implemented in **Python** (FastAPI, `pymongo` async, `httpx`). All commands run from the repository root.
 
 ## Quick start (no cluster needed)
 
 Requires Python ≥ 3.11 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-cd python
 uv sync                                   # pymongo, FastAPI, uvicorn, httpx
-uv run pytest                             # 88 focused checks
+uv run pytest                             # 97 focused checks
 uv run scripts/sap_sync.py                # dry-run a sample SAP material-master delta
 uv run python -m catalog_demo.server      # http://localhost:3000  (Masters, mock mode; API docs at /api/docs)
 PROFILE=northwind-outdoor uv run python -m catalog_demo.server
@@ -24,8 +23,6 @@ PROFILE=northwind-outdoor uv run python -m catalog_demo.server
 Mock mode is labeled in the UI with **amber** badges ("simulated Atlas Search", "SIMULATED vector search"). It runs the same service, access-control, and profile logic, and it shows the Atlas pipeline that *would* run. If `VOYAGE_API_KEY` is set in `.env`, mock mode embeds the catalog with Voyage at startup; add `EMBEDDING_PROVIDER=local` for an instant offline start.
 
 ## Atlas mode
-
-Run the commands from `python/`.
 
 1. Use a dedicated Atlas demo project and cluster (M10+ recommended; Atlas Search and Vector Search are also available on free and Flex tiers, subject to their limits). Allow your IP and create a DB user.
 2. `cp .env.example .env` (in the repository root), then set `DATA_MODE=atlas` and either the three least-privilege URIs `MONGODB_URI_PUBLIC` / `_ACCOUNT` / `_WRITER` (recommended; see `docs/SECURITY_AND_OPERATIONS.md`) or a single `MONGODB_URI`. Optionally set `VOYAGE_API_KEY` to get real embeddings.
@@ -38,7 +35,7 @@ If you change the embedding provider, run steps 3–4 again, because the vector 
 
 ## Shopper experience (what a buyer sees)
 
-- **One search box** (`/api/find`, `python/catalog_demo/experience.py`) that routes each query:
+- **One search box** (`/api/find`, `catalog_demo/experience.py`) that routes each query:
   - **SKU or SAP material number** → exact lookup.
   - **Short keyword query** → Atlas Search, with results grouped into product families plus facets.
   - **Descriptive query** (4+ content words) → hybrid keyword + vector search.
@@ -71,7 +68,7 @@ If you change the embedding provider, run steps 3–4 again, because the vector 
 
 **Data flow:** profile + synthetic templates → generator → validated product documents → embedding text (public fields only) → embeddings → `products`. Offers are generated per fictional account → `offers`. At query time, the browser sends a demo persona header. The server resolves persona → role → entitlement from the profile, runs Atlas queries that project **public fields only**, and adds `offers` fields only when the role allows it.
 
-**Stack choice:** Python with FastAPI, the official `pymongo` driver (≥ 4.13, using its native async `AsyncMongoClient`; BSON float32 vectors need ≥ 4.10) and `httpx` for the Voyage and LLM APIs, plus a vanilla HTML/JS front end with no build step. Pipelines are plain Python dicts that read almost exactly like the MQL in the Atlas docs. Python code paths below are relative to `python/catalog_demo/`.
+**Stack choice:** Python with FastAPI, the official `pymongo` driver (≥ 4.13, using its native async `AsyncMongoClient`; BSON float32 vectors need ≥ 4.10) and `httpx` for the Voyage and LLM APIs, plus a vanilla HTML/JS front end with no build step. Pipelines are plain Python dicts that read almost exactly like the MQL in the Atlas docs. Python code paths below are relative to `catalog_demo/`.
 
 ## Data model
 
@@ -135,6 +132,8 @@ If you change the embedding provider, run steps 3–4 again, because the vector 
 
 When `VOYAGE_API_KEY` is set, semantic and hybrid (RAG) retrieval add a second stage: fetch 3× the requested results, then re-score them with Voyage AI **`rerank-3`** (a cross-encoder that reads the query and each product's embedding text together) and keep the best. Each result keeps its first-stage score (`similarity` / `rrf`) and gains `rerankScore`; `debug.rerank` shows the model, candidate count and latency. If the rerank call fails, results come back in first-stage order. Settings: `RERANK=off`, `VOYAGE_RERANK_MODEL` (`rerank-3` or `rerank-3-lite`), `RERANK_CANDIDATES_FACTOR` (default 3). Keyword search and exact identifier lookups are not reranked.
 
+**Defaults:** reranking is on for Describe it and Ask (RAG), and **off for Smart search** (set `RERANK_SMART=on` to change), because Smart search's recognised-attribute signal already does most of the reranker's work (table above).
+
 **Per-request switch (Smart search, Describe it and Ask/RAG):** in presenter mode, a **Rerank** checkbox appears next to the badges on those tabs when a reranker is configured. Toggling it re-runs the current query with or without the rerank stage, so you can compare live. Over the API, add `rerank=0` or `rerank=1` to `/api/find`, `/api/semantic` and `/api/ask`; without it the server default applies (on when `VOYAGE_API_KEY` is set and `RERANK` isn't `off`). When skipped, `debug.rerank` says `"skipped": "disabled for this request"`. Good demo query for Describe it: *"fine needle syringes with small barrels for drawing up insulin"*. Vector search alone ranks the 0.5 mL 30G syringe first; reranking moves the 0.3 mL 31G one (finest needle, smallest barrel) to the top.
 
 Measured on Atlas (Nov 17 2026: MongoDB 9.0.7, `voyage-4-large` documents, scalar-quantized vector index, 701 SKUs, `uv run scripts/eval_semantic.py`, 7 labeled queries):
@@ -147,23 +146,40 @@ Measured on Atlas (Nov 17 2026: MongoDB 9.0.7, `voyage-4-large` documents, scala
 
 Reranking adds about 250 ms per query (15 candidates → 5). For smart search, the recognised-attribute signal already does much of what the reranker does; one query ("repackaging medications into blister cards") drops from 0.8 to 0.6. `uv run scripts/atlas_smoke.py`: **29/29**.
 
+## Code layout
+
+```
+catalog_demo/
+  jsutil.py          JS-compatible helpers (String(), toFixed, Math.round, JSON.stringify, localeCompare)
+  env.py profile.py schema.py text.py embed.py generate.py vectors.py fusion.py access.py evaluate.py
+  pipelines.py       Atlas Search / Vector Search index definitions + aggregation pipelines
+  engines/mock.py    in-memory simulation (labeled SIMULATED)
+  engines/atlas.py   real Atlas queries; two least-privilege clients; blue/green index pointer
+  catalog.py         search routing, ANN/ENN planning, hybrid retrieval, persona shaping
+  experience.py      single search box, family pages, reorder list, filter suggestions
+  rag.py             grounded answers with verified citations
+  sync/source_sync.py  SAP delta planning
+  server.py          FastAPI app
+scripts/  tests/
+```
+
 ## Deliverables in this repo
 
 | Path | What |
 | --- | --- |
 | `profiles/masters-pharma/` | Default profile + synthetic templates (7 categories, 15,251 max SKUs) |
 | `profiles/northwind-outdoor/` | Compact fictional non-pharma profile |
-| `python/catalog_demo/` | **Default implementation:** profile loader, generator, validator, embeddings, pipelines, Atlas & mock engines, access rules, FastAPI server |
-| `python/scripts/` | `seed.py` (`--count`, `--dry-run`), `create_indexes.py`, `print_indexes.py`, `eval_semantic.py`, `sap_sync.py`, `atlas_smoke.py` |
-| `python/tests/` | 97 pytest checks |
+| `catalog_demo/` | profile loader, generator, validator, embeddings, pipelines, Atlas & mock engines, access rules, FastAPI server |
+| `scripts/` | `seed.py` (`--count`, `--dry-run`), `create_indexes.py`, `print_indexes.py`, `eval_semantic.py`, `sap_sync.py`, `atlas_smoke.py` |
+| `tests/` | 97 pytest checks |
 | `public/` | Demo UI (accessible labels, ARIA combobox autocomplete, loading/empty/error states) |
 | `atlas/masters-pharma/` | Generated index, validator, and synonym definitions (1024-dim Voyage and 512-dim local vector indexes; regenerate with `print_indexes.py`) |
 | `docs/DEMO_SCRIPT.md` | 6-minute presenter script |
 | `docs/PROFILE_GUIDE.md` | How to reuse for another retailer |
 | `docs/SECURITY_AND_OPERATIONS.md` | Least-privilege DB users (database-enforced price boundary) and blue/green search-index deployment |
 | `docs/SAP_AND_RAG.md` | SAP source-of-record mapping and sync, Elasticsearch/Cosmos → Atlas target architecture, RAG design |
-| `python/catalog_demo/sync/source_sync.py`, `python/scripts/sap_sync.py`, `profiles/masters-pharma/sap-delta.sample.json` | SAP delta → validated upserts, selective re-embedding, discontinue |
-| `python/catalog_demo/rag.py` | Optional RAG: hybrid retrieval (RRF), grounded prompt, citation verification |
+| `catalog_demo/sync/source_sync.py`, `scripts/sap_sync.py`, `profiles/masters-pharma/sap-delta.sample.json` | SAP delta → validated upserts, selective re-embedding, discontinue |
+| `catalog_demo/rag.py` | Optional RAG: hybrid retrieval (RRF), grounded prompt, citation verification |
 
 ## Test results
 
@@ -175,7 +191,7 @@ Reranking adds about 250 ms per query (15 candidates → 5). For smart search, t
 
 The history below was measured with the earlier Node.js version, before the port. The Python version reproduces its results.
 
-**Earlier Node.js test history:** **75/75** at the time of the runs below. Twelve checks (now `python/tests/test_experience.py`) cover: titles shared per family; family axes and access; grouped results; single-box routing including refusal; filter suggestions; and the reorder-list boundary over HTTP. Before those, **63/63**: Twelve checks cover review items 5–8: binData float32 round-trip and size; ENN, ANN 20× and ANN 40× planning; results-only hybrid retrieval; the `$rankFusion` pipeline shape; and `lowerBound` counts. Before those, Three checks were added after the MongoDB review: every identifier `$or` branch is indexed and SKU uses `_id`; the grouped text clauses cover every weighted path exactly once; and the offers validator rejects bad records. The keyword-pipeline test now asserts a single round trip. The 15 new checks cover: SAP material numbers and provenance; lookup with or without leading zeros; field-map coercion; a sample delta producing an update with re-embed, an insert, a discontinue and a rejection; identical deltas being no-ops; RAG answers citing only retrieved SKUs; hybrid retrieval finding exact keyword matches; prices and stock never appearing in the prompt for buyers; fabricated citations being flagged; clinical questions refused before generation; and `/api/ask` over HTTP. The original 33 checks cover:
+**Earlier Node.js test history:** **75/75** at the time of the runs below. Twelve checks (now `tests/test_experience.py`) cover: titles shared per family; family axes and access; grouped results; single-box routing including refusal; filter suggestions; and the reorder-list boundary over HTTP. Before those, **63/63**: Twelve checks cover review items 5–8: binData float32 round-trip and size; ENN, ANN 20× and ANN 40× planning; results-only hybrid retrieval; the `$rankFusion` pipeline shape; and `lowerBound` counts. Before those, Three checks were added after the MongoDB review: every identifier `$or` branch is indexed and SKU uses `_id`; the grouped text clauses cover every weighted path exactly once; and the offers validator rejects bad records. The keyword-pipeline test now asserts a single round trip. The 15 new checks cover: SAP material numbers and provenance; lookup with or without leading zeros; field-map coercion; a sample delta producing an update with re-embed, an insert, a discontinue and a rejection; identical deltas being no-ops; RAG answers citing only retrieved SKUs; hybrid retrieval finding exact keyword matches; prices and stock never appearing in the prompt for buyers; fabricated citations being flagged; clinical questions refused before generation; and `/api/ask` over HTTP. The original 33 checks cover:
 - Profile validity, and detection of a field listed as both public and restricted.
 - The generator is deterministic, covers all categories, stays schema-valid, never writes restricted fields onto product docs, and can produce 15,000 unique SKUs (~0.1 s).
 - Keyword: ingredient ranking, `unit dose` ranking, `ud` synonym, autocomplete, category + attribute filters, category-adaptive facets.

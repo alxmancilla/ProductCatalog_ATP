@@ -10,7 +10,7 @@
 >
 > The detailed beats below still apply in Presenter mode.
 
-**Setup:** from `python/`, run `uv run python -m catalog_demo.server` (or `DATA_MODE=atlas uv run python -m catalog_demo.server`). Open http://localhost:3000. Check the badges under the header. **Green** means it is running on Atlas. **Amber** means it is simulated. Say which one the audience is seeing. Never call amber results "Atlas Vector Search".
+**Setup:** from the repository root, run `uv run python -m catalog_demo.server` (or `DATA_MODE=atlas uv run python -m catalog_demo.server`). Open http://localhost:3000. Check the badges under the header. **Green** means it is running on Atlas. **Amber** means it is simulated. Say which one the audience is seeing. Never call amber results "Atlas Vector Search".
 
 ---
 
@@ -44,7 +44,7 @@
 
 **6b. SAP as the source (optional, +40 s)**: *Business need: SAP stays the system of record; Atlas replaces the Cosmos + Elasticsearch hop.*
 - Open any product's detail page and point to **SAP material #** and the provenance line (material, type, plant, sales org, synced). Search `4100001` (no leading zeros) to show an exact lookup.
-- In a terminal, from `python/`, run `uv run scripts/sap_sync.py`: an update that triggers re-embedding, an insert, a discontinue from the deletion flag, and a rejected record with a validation error. "Only changed content is re-embedded, and the search indexes follow the collection automatically."
+- In a terminal, run `uv run scripts/sap_sync.py`: an update that triggers re-embedding, an insert, a discontinue from the deletion flag, and a rejected record with a validation error. "Only changed content is re-embedded, and the search indexes follow the collection automatically."
 
 **6c. Ask (RAG) (optional, +45 s)**
 - Ask tab → *"Do you carry atorvastatin in bulk bottles, and in what counts?"* Point out the answer with clickable SKU citations, and "retrieved via vector + keyword" on each card. "Keyword retrieval makes sure exact names and counts are found; vectors cover descriptive wording." Point out the amber badge if no LLM is configured.

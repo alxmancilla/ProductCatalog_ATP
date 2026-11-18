@@ -24,8 +24,8 @@ Select a profile with `PROFILE=<id>`. `profiles/northwind-outdoor/` is a fiction
 11. **`visibility`**: `publicProductFields` is the whitelist returned to everyone. `restrictedFields` lists the account-specific fields returned only to entitled roles. The fields themselves come from the `offers` collection. Profile validation rejects a field that is listed both ways.
 12. **`discoveryExamples`**: chips shown in the UI. The `semantic[].expect` entries also serve as the evaluation set (`uv run scripts/eval_semantic.py`), so give each query an expected `category`, `anyFlag` or `attribute`.
 13. **`synthetic.json`**: per category, `families` (base products) × `pools` (variant dimensions such as size, pack, or maker), along with `nameTemplate` and `descriptionTemplate` (`{field}` / `{attributes.x}`). `_basePrice` and `_priceFactor` only feed synthetic offers and are never stored on products. Capacity = families × pool sizes. The generator reports an error if you ask for more.
-14. From `python/`, run `PROFILE=<new-id> uv run scripts/eval_semantic.py` and `PROFILE=<new-id> uv run python -m catalog_demo.server`. `uv run pytest` checks the shipped profiles; add tests for your profile next to `python/tests/test_catalog.py` if you need them.
-15. For Atlas, from `python/`: `uv run scripts/print_indexes.py`, then `uv run scripts/seed.py`, then `uv run scripts/create_indexes.py`.
+14. Run `PROFILE=<new-id> uv run scripts/eval_semantic.py` and `PROFILE=<new-id> uv run python -m catalog_demo.server`. `uv run pytest` checks the shipped profiles; add tests for your profile next to `tests/test_catalog.py` if you need them.
+15. For Atlas: `uv run scripts/print_indexes.py`, then `uv run scripts/seed.py`, then `uv run scripts/create_indexes.py`.
 
 
 ### Shopper-experience settings

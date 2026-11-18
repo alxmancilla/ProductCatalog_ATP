@@ -1,5 +1,5 @@
 """
-Read-only demo HTTP API + static frontend (../public), on FastAPI.
+Read-only demo HTTP API + static frontend (public/), on FastAPI.
 
 Run:  uv run python -m catalog_demo.server     (or: uv run uvicorn catalog_demo.server:app)
 """

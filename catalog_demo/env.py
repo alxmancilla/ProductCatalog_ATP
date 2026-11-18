@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 # python/catalog_demo/env.py → repository root
-REPO_ROOT = Path(os.environ.get('CATALOG_REPO_ROOT') or Path(__file__).resolve().parents[2])
+REPO_ROOT = Path(os.environ.get('CATALOG_REPO_ROOT') or Path(__file__).resolve().parents[1])
 PROFILES_DIR = Path(os.environ.get('CATALOG_PROFILES_DIR') or REPO_ROOT / 'profiles')
 PUBLIC_DIR = Path(os.environ.get('CATALOG_PUBLIC_DIR') or REPO_ROOT / 'public')
 ATLAS_DIR = REPO_ROOT / 'atlas'

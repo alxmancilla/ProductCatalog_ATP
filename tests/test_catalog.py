@@ -271,12 +271,12 @@ async def test_http_persona_header_and_filter_allowlist(http):
     assert (await http.post('/api/search')).status_code == 405
 
 
-async def test_static_files_and_errors_match_node(http):
+async def test_static_files_and_errors(http):
     index = await http.get('/')
     assert index.status_code == 200 and index.headers['content-type'].startswith('text/html')
     assert (await http.get('/app.js')).headers['content-type'] == 'text/javascript'
     missing = await http.get('/nope.txt')
     assert missing.status_code == 404 and missing.json() == {'error': 'Not found'}
-    for path in ['/../.env', '/%2e%2e/.env', '/..%2f.env', '/%2e%2e%2fpython/pyproject.toml']:
+    for path in ['/../.env', '/%2e%2e/.env', '/..%2f.env', '/%2e%2e%2fpyproject.toml']:
         r = await http.get(path)
         assert r.status_code == 404 and r.json() == {'error': 'Not found'}, path
