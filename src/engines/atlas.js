@@ -154,6 +154,11 @@ export async function createAtlasEngine(profile, env = process.env) {
       if (doc?.embedding) doc.embedding = vectorToArray(doc.embedding);
       return doc;
     },
+    /** Embedding metadata of a stored product (the vectors queries will be compared with). */
+    async embeddingInfo() {
+      const doc = await products.findOne({ status: 'active' }, { projection: { _id: 0, embeddingMeta: 1 } });
+      return doc?.embeddingMeta ? { model: doc.embeddingMeta.model, dims: doc.embeddingMeta.dims } : null;
+    },
     async stats() { return { products: await products.estimatedDocumentCount(), offers: await offers.estimatedDocumentCount() }; },
   };
 }

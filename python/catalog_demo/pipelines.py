@@ -76,10 +76,17 @@ def search_index_definition(profile: dict) -> dict:
     }
 
 
-def vector_index_definition(profile: dict, dims: int) -> dict:
+# Vector quantization (VECTOR_QUANTIZATION=scalar|binary|none, default scalar): Atlas keeps int8
+# vectors in the HNSW graph (~4x less search-node RAM) and full-fidelity vectors on disk. Recall
+# loss is small, and the rerank stage restores precision at the top of the list.
+VECTOR_QUANTIZATION = (os.environ.get('VECTOR_QUANTIZATION') or 'scalar').lower()
+
+
+def vector_index_definition(profile: dict, dims: int, quantization: str = VECTOR_QUANTIZATION) -> dict:
     return {
         'fields': [
-            {'type': 'vector', 'path': 'embedding', 'numDimensions': dims, 'similarity': 'cosine'},
+            {'type': 'vector', 'path': 'embedding', 'numDimensions': dims, 'similarity': 'cosine',
+             **({'quantization': quantization} if quantization != 'none' else {})},
             *({'type': 'filter', 'path': p} for p in profile['vectorFilterFields']),
         ],
     }
@@ -326,8 +333,9 @@ def family_pipeline(profile: dict, product_id: str, account_id: str | None = Non
     """
     lookup = [{'$lookup': {
         'from': offers_collection,
-        'let': {'sku': '$sku'},
-        'pipeline': [{'$match': {'$expr': {'$and': [{'$eq': ['$accountId', account_id]}, {'$eq': ['$sku', '$$sku']}]}}}, {'$limit': 1}],
+        'localField': 'sku',
+        'foreignField': 'sku',
+        'pipeline': [{'$match': {'accountId': account_id}}, {'$limit': 1}],
         'as': 'offer',
     }}] if account_id else []
     return [

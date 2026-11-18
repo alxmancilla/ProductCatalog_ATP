@@ -1,0 +1,10 @@
+[
+  {
+    "key": {
+      "accountId": 1,
+      "type": 1
+    },
+    "name": "account_type",
+    "unique": true
+  }
+]

@@ -35,7 +35,9 @@ describe('family page in one query (assessment 3, 4)', () => {
     const buyer = familyPipeline(masters, { productId: 'MPP-01081', accountId: 'ACCT-1001' });
     const lk = buyer.find((s) => s.$lookup).$lookup;
     assert.equal(lk.from, 'offers');
-    assert.deepEqual(lk.pipeline[0].$match.$expr.$and[0], { $eq: ['$accountId', 'ACCT-1001'] });
+    assert.equal(lk.localField, 'sku');
+    assert.equal(lk.foreignField, 'sku');
+    assert.deepEqual(lk.pipeline[0], { $match: { accountId: 'ACCT-1001' } });
     assert.deepEqual(buyer[0], { $match: { productId: 'MPP-01081', status: 'active' } });
     assert.deepEqual(buyer[1], { $sort: { _id: 1 } });
   });

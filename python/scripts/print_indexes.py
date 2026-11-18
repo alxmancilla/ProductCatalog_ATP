@@ -19,7 +19,8 @@ out = Path(arg('out') or ATLAS_DIR / profile['id'])
 out.mkdir(parents=True, exist_ok=True)
 files = {
     'search-index.catalog_search.json': search_index_definition(profile),
-    f'vector-index.catalog_vector.{dims}d.json': vector_index_definition(profile, dims),
+    # Both sizes: 1024d for Voyage AI (default output_dimension), 512d for SIMULATED local embeddings.
+    **{f'vector-index.catalog_vector.{d}d.json': vector_index_definition(profile, d) for d in dict.fromkeys([dims, 1024, 512])},
     'products.validator.json': build_json_schema(profile),
     'synonyms.documents.json': synonym_docs(profile),
     'offers.validator.json': build_offers_json_schema(profile),

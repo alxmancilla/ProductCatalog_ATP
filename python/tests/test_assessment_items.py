@@ -44,7 +44,8 @@ def test_lookup_only_for_entitled_account(masters):
     buyer = family_pipeline(masters, 'MPP-01081', 'ACCT-1001')
     lk = next(s for s in buyer if '$lookup' in s)['$lookup']
     assert lk['from'] == 'offers'
-    assert lk['pipeline'][0]['$match']['$expr']['$and'][0] == {'$eq': ['$accountId', 'ACCT-1001']}
+    assert lk['localField'] == 'sku' and lk['foreignField'] == 'sku'
+    assert lk['pipeline'][0] == {'$match': {'accountId': 'ACCT-1001'}}
     assert buyer[0] == {'$match': {'productId': 'MPP-01081', 'status': 'active'}}
     assert buyer[1] == {'$sort': {'_id': 1}}
 

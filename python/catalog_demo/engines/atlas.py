@@ -229,6 +229,12 @@ class AtlasEngine:
             doc['embedding'] = vector_to_array(doc['embedding'])
         return copy.deepcopy(doc)
 
+    async def embedding_info(self) -> dict | None:
+        """Embedding metadata of a stored product (the vectors queries will be compared with)."""
+        doc = await self.products.find_one({'status': 'active'}, projection={'_id': 0, 'embeddingMeta': 1})
+        meta = (doc or {}).get('embeddingMeta')
+        return {'model': meta.get('model'), 'dims': meta.get('dims')} if meta else None
+
     async def stats(self):
         return {'products': await self.products.estimated_document_count(), 'offers': await self.offers.estimated_document_count()}
 

@@ -15,7 +15,8 @@ const out = join(dirname(fileURLToPath(import.meta.url)), '..', 'atlas', profile
 mkdirSync(out, { recursive: true });
 const files = {
   'search-index.catalog_search.json': searchIndexDefinition(profile),
-  [`vector-index.catalog_vector.${dims}d.json`]: vectorIndexDefinition(profile, dims),
+  // Both sizes: 1024d for Voyage AI (default output_dimension), 512d for SIMULATED local embeddings.
+  ...Object.fromEntries([...new Set([dims, 1024, 512])].map((d) => [`vector-index.catalog_vector.${d}d.json`, vectorIndexDefinition(profile, d)])),
   'products.validator.json': buildJsonSchema(profile),
   'synonyms.documents.json': synonymDocs(profile),
   'offers.validator.json': buildOffersJsonSchema(profile),

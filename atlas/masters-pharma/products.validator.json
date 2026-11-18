@@ -3,6 +3,7 @@
     "bsonType": "object",
     "required": [
       "_id",
+      "schemaVersion",
       "productId",
       "sku",
       "retailerId",
@@ -16,6 +17,10 @@
     "properties": {
       "_id": {
         "bsonType": "string"
+      },
+      "schemaVersion": {
+        "bsonType": "int",
+        "minimum": 1
       },
       "productId": {
         "bsonType": "string"
@@ -73,7 +78,10 @@
         "bsonType": "date"
       },
       "embedding": {
-        "bsonType": "array"
+        "bsonType": [
+          "array",
+          "binData"
+        ]
       },
       "sapMaterialNumber": {
         "bsonType": "string",

@@ -3,6 +3,7 @@
     "bsonType": "object",
     "required": [
       "_id",
+      "schemaVersion",
       "accountId",
       "sku",
       "price",
@@ -13,6 +14,10 @@
     "properties": {
       "_id": {
         "bsonType": "string"
+      },
+      "schemaVersion": {
+        "bsonType": "int",
+        "minimum": 1
       },
       "accountId": {
         "bsonType": "string",

@@ -63,6 +63,66 @@ class VoyageEmbedder:
         return (await self._call([text], 'query', self.query_model))[0]
 
 
+def create_reranker(env: Mapping[str, str] | None = None):
+    """
+    Voyage AI reranker (cross-encoder). Enabled when VOYAGE_API_KEY is set; disable with RERANK=off.
+    Returns None when unavailable so callers keep the first-stage retrieval order.
+    """
+    env = os.environ if env is None else env
+    mode = (env.get('RERANK') or '').lower()
+    if mode in ('off', 'false', '0') or not env.get('VOYAGE_API_KEY'):
+        return None
+    if (env.get('EMBEDDING_PROVIDER') or '').lower() == 'local' and mode != 'on':
+        return None
+    return VoyageReranker(env)
+
+
+class VoyageReranker:
+    def __init__(self, env: Mapping[str, str]):
+        self.model = env.get('VOYAGE_RERANK_MODEL') or 'rerank-3'
+        self._base = (env.get('VOYAGE_BASE_URL') or 'https://api.voyageai.com/v1').rstrip('/')
+        self._key = env['VOYAGE_API_KEY']
+        self.id = f'voyage:{self.model}'
+        self.label = f'Voyage AI {self.model}'
+
+    async def rerank(self, query: str, documents: list[str], top_k: int | None = None) -> list[dict]:
+        """Returns [{'index', 'score'}] sorted by relevance (descending)."""
+        if not documents:
+            return []
+        body = {'query': query, 'documents': documents, 'model': self.model, 'truncation': True}
+        if top_k:
+            body['top_k'] = top_k
+        async with httpx.AsyncClient(timeout=30) as client:
+            res = await client.post(f'{self._base}/rerank', headers={'authorization': f'Bearer {self._key}'}, json=body)
+        if res.status_code >= 400:
+            raise RuntimeError(f'Voyage AI rerank failed: {res.status_code} {res.text}')
+        return [{'index': d['index'], 'score': d['relevance_score']} for d in res.json()['data']]
+
+
+# voyage-4 family models share one embedding space, so documents and queries may use different members.
+VOYAGE_4_FAMILY = {'voyage-4-large', 'voyage-4', 'voyage-4-lite', 'voyage-4-nano'}
+
+
+def check_embedding_compatibility(stored: dict | None, embedder) -> dict:
+    """
+    Can queries from `embedder` be compared with documents embedded as `stored` ({'model': id, 'dims'})?
+    A dimension mismatch makes $vectorSearch fail; a model mismatch silently degrades relevance, which is worse.
+    """
+    if not stored or not stored.get('model'):
+        return {'ok': True, 'reason': 'no stored embedding metadata to compare'}
+    if stored.get('dims') != embedder.dims:
+        return {'ok': False, 'fatal': True, 'reason': f"stored vectors have {stored.get('dims')} dims but {embedder.id} produces "
+                                                      f"{embedder.dims}. Re-seed or set VOYAGE_DIMS={stored.get('dims')}."}
+    doc_model = stored['model'].removeprefix('voyage:')
+    query_model = getattr(embedder, 'query_model', None) or embedder.model
+    if stored['model'] == embedder.id and query_model == embedder.model:
+        return {'ok': True, 'reason': f'stored embeddings match {embedder.id}'}
+    if doc_model in VOYAGE_4_FAMILY and query_model in VOYAGE_4_FAMILY:
+        return {'ok': True, 'reason': f'voyage-4 shared space (documents: {doc_model}, queries: {query_model})'}
+    return {'ok': False, 'reason': f"documents were embedded with {stored['model']} but queries use {query_model}; similarity "
+                                   f"scores are meaningless. Re-seed (uv run scripts/seed.py) or set VOYAGE_MODEL to match."}
+
+
 def fnv(s: str) -> int:
     """32-bit FNV-1a over UTF-16 code units (same as the JS charCodeAt loop)."""
     h = 0x811C9DC5

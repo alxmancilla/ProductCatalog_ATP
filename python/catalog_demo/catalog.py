@@ -4,12 +4,13 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+import sys
 import time
 from datetime import datetime, timezone
 from typing import Mapping
 
 from .access import access_summary, can_see_account_fields, resolve_persona, shape_product
-from .embed import create_embedder
+from .embed import check_embedding_compatibility, create_embedder, create_reranker
 from .engines.mock import create_mock_engine
 from .fusion import COLLAPSE, collapse_items, fuse
 from .generate import generate_catalog
@@ -36,8 +37,10 @@ async def embed_products(profile: dict, embedder, products: list[dict]) -> list[
 
 
 class CatalogService:
-    def __init__(self, profile: dict, env: Mapping[str, str], mode: str, embedder, engine):
+    def __init__(self, profile: dict, env: Mapping[str, str], mode: str, embedder, engine, reranker=None):
         self.profile, self.env, self.mode, self.embedder, self.engine = profile, env, mode, embedder, engine
+        self.reranker = reranker
+        self._rerank_depth = int(env.get('RERANK_CANDIDATES_FACTOR') or 3)
         cat = profile['catalog']
         self._sku_re = re.compile(cat['skuPattern'], re.I)
         self._id_re = re.compile(f"^{cat['productIdPrefix']}-\\d+$", re.I)
@@ -52,6 +55,7 @@ class CatalogService:
             'vectorLabel': (('Atlas Vector Search over SIMULATED local embeddings' if embedder.simulated else f'Atlas Vector Search · {embedder.label}')
                             if atlas else f'SIMULATED vector search (local cosine scan) · {embedder.label}'),
             'embedder': {'id': embedder.id, 'dims': embedder.dims, 'simulated': embedder.simulated, 'label': embedder.label},
+            'reranker': {'id': reranker.id, 'label': reranker.label} if reranker else None,
             'accessModel': (('least-privilege DB users (public: products only · account: + offers/account lists)' if engine.leastPrivilege
                              else 'single DB user (MONGODB_URI) — set MONGODB_URI_PUBLIC/_ACCOUNT for DB-enforced boundary')
                             if atlas else 'mock mode (in-process)'),
@@ -127,6 +131,22 @@ class CatalogService:
             out.append(s)
         return out
 
+    async def _rerank_items(self, q: str, items: list[dict], limit: int) -> tuple[list[dict], dict | None]:
+        """
+        Second-stage reranking with a Voyage AI cross-encoder. Items keep their first-stage score;
+        `rerankScore` is added. On API failure the first-stage order is kept (search stays available).
+        """
+        if not self.reranker or len(items) < 2:
+            return items[:limit], None
+        started = time.monotonic()
+        try:
+            ranked = await self.reranker.rerank(q, [embedding_text(self.profile, i['doc']) for i in items], limit)
+        except Exception as err:  # noqa: BLE001 — degrade to first-stage order
+            return items[:limit], {'model': self.reranker.model, 'error': str(err), 'fallback': 'first-stage order'}
+        return ([{**items[r['index']], 'rerankScore': to_fixed(r['score'], 4)} for r in ranked],
+                {'model': self.reranker.model, 'candidates': len(items), 'returned': len(ranked),
+                 'ms': round((time.monotonic() - started) * 1000)})
+
     async def _identifier_lookup(self, id_: str, persona: dict) -> dict:
         r = await self.engine.find_by_identifier(self.normalize_id(id_))
         return {
@@ -169,11 +189,13 @@ class CatalogService:
             return {'kind': 'semantic', 'blocked': True, 'items': [], 'total': 0,
                     'note': self.profile['contentPolicy']['blockedMessage'], 'access': access_summary(self.profile, persona)}
         query_vector, plan = await asyncio.gather(self.embedder.embed_query(q), self.vector_plan(category, filters))
-        r = await self.engine.vector_search(query_vector=query_vector, category=category, filters=filters, limit=limit, plan=plan)
+        r = await self.engine.vector_search(query_vector=query_vector, category=category, filters=filters,
+                                         limit=limit * self._rerank_depth if self.reranker else limit, plan=plan)
+        ranked, rerank_debug = await self._rerank_items(q, r['items'], limit)
         q_toks = uniq(t for t in tokenize(q) if t not in STOP)
         q_concepts = set(concepts_in(self.profile, q))
         items = []
-        for i in r['items']:
+        for i in ranked:
             doc = i['doc']
             text = embedding_text(self.profile, doc)
             d_toks = set(tokenize(text))
@@ -182,6 +204,7 @@ class CatalogService:
                         attrs.get('storageTemperature'), *(doc.get('handlingFlags') or [])]
             items.append({**i, 'why': {
                 'similarity': to_fixed(i['score'], 4),
+                **({'rerankScore': i['rerankScore']} if i.get('rerankScore') is not None else {}),
                 'matchedTerms': [t for t in q_toks if t in d_toks],
                 'matchedConcepts': [c for c in concepts_in(self.profile, text) if c in q_concepts] if self.embedder.simulated else [],
                 'evidence': [e for e in evidence if e][:4],
@@ -190,7 +213,8 @@ class CatalogService:
             'kind': 'semantic', 'query': q, 'total': len(items), 'items': await self.shape_all(items, persona),
             'filtersApplied': {'category': category or None, **filters},
             'access': access_summary(self.profile, persona),
-            'debug': {**r['debug'], 'embeddedWith': self.embedder.label, 'embeddedText': 'query text only (input_type=query)'},
+            'debug': {**r['debug'], 'embeddedWith': self.embedder.label, 'embeddedText': 'query text only (input_type=query)',
+                      **({'rerank': rerank_debug} if rerank_debug else {})},
             'note': 'Similarity is a discovery signal only. It does not establish equivalence, substitutability, clinical suitability, '
                     'compatibility or safety. Verify SKU and attributes.',
         }
@@ -211,13 +235,14 @@ class CatalogService:
         weights = {'vector': 1, 'keyword': 1, 'attributes': 1, **((self.profile.get('rag') or {}).get('hybridWeights') or {})}
         intent_list = [{'path': i['path'], 'value': i['value']} for i in intents or []]
         common = {'category': category, 'filters': filters}
+        fetch_limit = limit * self._rerank_depth if self.reranker else limit
         if self.engine.hybrid_search:
-            r = await self.engine.hybrid_search(q=q, lexical_query=lexical_query, query_vector=query_vector, limit=limit, plan=plan,
+            r = await self.engine.hybrid_search(q=q, lexical_query=lexical_query, query_vector=query_vector, limit=fetch_limit, plan=plan,
                                                 weights=weights, intents=intent_list, **common)
             items = [{'doc': i['doc'], 'score': i['score'], 'via': i['via']} for i in r['items']]
             debug = {**r['debug'], 'lexicalQuery': lexical_query, 'weights': weights, 'intents': intent_list}
         else:
-            n = limit * COLLAPSE
+            n = fetch_limit * COLLAPSE
 
             async def no_intents():
                 return {'items': []}
@@ -232,14 +257,19 @@ class CatalogService:
                 {'name': 'attributes', 'items': a['items'], 'weight': weights['attributes']},
             ], n)]
             key = (self.profile.get('search') or {}).get('collapseField')
-            items = collapse_items(fused, key, limit) if key else fused[:limit]
+            items = collapse_items(fused, key, fetch_limit) if key else fused[:fetch_limit]
             where = 'MongoDB Atlas' if self.engine.mode == 'atlas' else 'Local mock'
             debug = {'executedBy': f'{where} — 2 parallel queries, weighted reciprocal rank fusion in app code (k=60)',
                      'roundTrips': 3 if intent_list else 2, 'lexicalQuery': lexical_query, 'weights': weights, 'intents': intent_list,
                      'vector': v['debug'], 'keyword': k['debug'], **({'attributes': a['debug']} if a.get('debug') else {})}
+        items, rerank_debug = await self._rerank_items(q, items, limit)
+        if rerank_debug:
+            debug = {**debug, 'rerank': rerank_debug}
         shaped = await self.shape_all([{'doc': i['doc'], 'score': i['score']} for i in items], persona)
         return {
-            'items': [{**s, 'retrievedVia': items[n]['via'], 'rrf': items[n]['score']} for n, s in enumerate(shaped)],
+            'items': [{**s, 'retrievedVia': items[n]['via'], 'rrf': items[n]['score'],
+                       **({'rerankScore': items[n]['rerankScore']} if items[n].get('rerankScore') is not None else {})}
+                      for n, s in enumerate(shaped)],
             'access': access_summary(self.profile, persona), 'plan': plan, 'debug': debug,
         }
 
@@ -280,15 +310,27 @@ class CatalogService:
         }
 
 
-async def create_catalog_service(profile: dict, env: Mapping[str, str] | None = None) -> CatalogService:
+_DEFAULT = object()
+
+
+async def create_catalog_service(profile: dict, env: Mapping[str, str] | None = None, reranker=_DEFAULT) -> CatalogService:
     env = os.environ if env is None else env
     mode = (env.get('DATA_MODE') or 'mock').lower()
     embedder = create_embedder(profile, env)
+    embedding_check = {'ok': True, 'reason': 'mock mode embeds the catalog at startup with the active model'}
     if mode == 'atlas':
         from .engines.atlas import create_atlas_engine
         engine = await create_atlas_engine(profile, env)
+        embedding_check = check_embedding_compatibility(await engine.embedding_info(), embedder)
+        if embedding_check.get('fatal'):
+            await engine.close()
+            raise RuntimeError(f"Embedding mismatch: {embedding_check['reason']}")
+        if not embedding_check['ok']:
+            print(f"⚠ Embedding mismatch: {embedding_check['reason']}", file=sys.stderr)
     else:
         data = generate_catalog(profile, count=int(env.get('SEED_COUNT') or profile['catalog']['defaultSeedCount']))
         await embed_products(profile, embedder, data['products'])
         engine = create_mock_engine(profile, data)
-    return CatalogService(profile, env, mode, embedder, engine)
+    svc = CatalogService(profile, env, mode, embedder, engine, create_reranker(env) if reranker is _DEFAULT else reranker)
+    svc.set_status(embeddingCheck=embedding_check)
+    return svc

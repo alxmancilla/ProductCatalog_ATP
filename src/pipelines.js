@@ -52,10 +52,17 @@ export function searchIndexDefinition(profile) {
   };
 }
 
-export function vectorIndexDefinition(profile, dims) {
+/**
+ * Vector quantization (VECTOR_QUANTIZATION=scalar|binary|none, default scalar): Atlas keeps int8
+ * vectors in the HNSW graph (~4x less search-node RAM) and full-fidelity vectors on disk. Recall
+ * loss is small, and the rerank stage restores precision at the top of the list.
+ */
+export const VECTOR_QUANTIZATION = (process.env.VECTOR_QUANTIZATION || 'scalar').toLowerCase();
+
+export function vectorIndexDefinition(profile, dims, quantization = VECTOR_QUANTIZATION) {
   return {
     fields: [
-      { type: 'vector', path: 'embedding', numDimensions: dims, similarity: 'cosine' },
+      { type: 'vector', path: 'embedding', numDimensions: dims, similarity: 'cosine', ...(quantization !== 'none' ? { quantization } : {}) },
       ...profile.vectorFilterFields.map((path) => ({ type: 'filter', path })),
     ],
   };
@@ -285,8 +292,9 @@ export function familyPipeline(profile, { productId, accountId, offersCollection
     { $project: publicProjection(profile) },
     ...(accountId ? [{ $lookup: {
       from: offersCollection,
-      let: { sku: '$sku' },
-      pipeline: [{ $match: { $expr: { $and: [{ $eq: ['$accountId', accountId] }, { $eq: ['$sku', '$$sku'] }] } } }, { $limit: 1 }],
+      localField: 'sku',
+      foreignField: 'sku',
+      pipeline: [{ $match: { accountId } }, { $limit: 1 }],
       as: 'offer',
     } }] : []),
   ];

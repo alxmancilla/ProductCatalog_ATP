@@ -4,7 +4,7 @@
   "mappings": {
     "dynamic": false,
     "fields": {
-      "name": [
+      "title": [
         {
           "type": "string",
           "analyzer": "lucene.standard"
@@ -18,6 +18,19 @@
         },
         {
           "type": "token"
+        }
+      ],
+      "name": [
+        {
+          "type": "string",
+          "analyzer": "lucene.standard"
+        },
+        {
+          "type": "autocomplete",
+          "tokenization": "edgeGram",
+          "minGrams": 2,
+          "maxGrams": 15,
+          "foldDiacritics": true
         }
       ],
       "activeIngredient": [

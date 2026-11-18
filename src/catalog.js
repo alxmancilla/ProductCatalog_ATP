@@ -1,5 +1,5 @@
 import { generateCatalog } from './generate.js';
-import { createEmbedder, createReranker } from './embed.js';
+import { createEmbedder, createReranker, checkEmbeddingCompatibility } from './embed.js';
 import { embeddingText, tokenize, conceptsIn, sha1, keywordify } from './text.js';
 import { createMockEngine } from './engines/mock.js';
 import { resolvePersona, shapeProduct, accessSummary, canSeeAccountFields } from './access.js';
@@ -22,15 +22,19 @@ export async function embedProducts(profile, embedder, products) {
   return products;
 }
 
-export async function createCatalogService(profile, env = process.env) {
+export async function createCatalogService(profile, env = process.env, deps = {}) {
   const mode = (env.DATA_MODE || 'mock').toLowerCase();
   const embedder = createEmbedder(profile, env);
-  const reranker = createReranker(env);
+  const reranker = deps.reranker !== undefined ? deps.reranker : createReranker(env);
   const rerankDepth = Number(env.RERANK_CANDIDATES_FACTOR || 3);
   let engine;
+  let embeddingCheck = { ok: true, reason: 'mock mode embeds the catalog at startup with the active model' };
   if (mode === 'atlas') {
     const { createAtlasEngine } = await import('./engines/atlas.js');
     engine = await createAtlasEngine(profile, env);
+    embeddingCheck = checkEmbeddingCompatibility(await engine.embeddingInfo(), embedder);
+    if (embeddingCheck.fatal) { await engine.close(); throw new Error(`Embedding mismatch: ${embeddingCheck.reason}`); }
+    if (!embeddingCheck.ok) console.warn(`⚠ Embedding mismatch: ${embeddingCheck.reason}`);
   } else {
     const data = generateCatalog(profile, { count: Number(env.SEED_COUNT || profile.catalog.defaultSeedCount) });
     await embedProducts(profile, embedder, data.products);
@@ -54,6 +58,7 @@ export async function createCatalogService(profile, env = process.env) {
       : `SIMULATED vector search (local cosine scan) · ${embedder.label}`,
     embedder: { id: embedder.id, dims: embedder.dims, simulated: embedder.simulated, label: embedder.label },
     reranker: reranker ? { id: reranker.id, label: reranker.label } : null,
+    embeddingCheck,
     accessModel: mode === 'atlas'
       ? (engine.leastPrivilege ? 'least-privilege DB users (public: products only · account: + offers/account lists)' : 'single DB user (MONGODB_URI) — set MONGODB_URI_PUBLIC/_ACCOUNT for DB-enforced boundary')
       : 'mock mode (in-process)',

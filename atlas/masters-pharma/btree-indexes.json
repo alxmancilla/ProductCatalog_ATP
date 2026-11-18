@@ -2,9 +2,10 @@
   "products": [
     {
       "key": {
-        "productId": 1
+        "productId": 1,
+        "_id": 1
       },
-      "name": "productId"
+      "name": "productId_id"
     },
     {
       "key": {

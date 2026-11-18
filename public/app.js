@@ -73,7 +73,8 @@ async function boot() {
   $('#searchBadge').className = `badge ${sim ? 'sim' : 'live'}`;
   $('#searchBadge').textContent = sim ? 'Demo data · simulated Atlas (mock mode)' : 'Live on MongoDB Atlas';
   $('#vectorBadge').className = `badge ${state.status.embedder.simulated || sim ? 'sim' : 'live'}`;
-  $('#vectorBadge').textContent = `Semantic: ${state.status.vectorLabel}`;
+  $('#vectorBadge').textContent = `Semantic: ${state.status.vectorLabel}${state.status.reranker ? ` · reranked by ${state.status.reranker.label}` : ''}`;
+  if (state.status.embeddingCheck && !state.status.embeddingCheck.ok) $('#vectorBadge').title = `Embedding mismatch: ${state.status.embeddingCheck.reason}`;
   $('#ragBadge').className = `badge ${state.status.ragSimulated ? 'sim' : 'live'}`;
   $('#ragBadge').textContent = state.status.ragLabel;
   $('#tabAsk').hidden = !p.rag?.enabled;
@@ -296,8 +297,10 @@ function card(item) {
   const variants = item.variantCount > 1
     ? `<p class="variants">${item.variantCount} options${item.variantManufacturers?.length > 1 ? ` · ${item.variantManufacturers.length} manufacturers` : ''}</p>`
     : `<p class="variants">${esc(a.packageDescription || a.packSize || '')}</p>`;
-  const why = item.why && state.presenter ? `<div class="why"><div class="sim-bar" title="vectorSearchScore"><span style="width:${Math.round(item.why.similarity * 100)}%"></span></div>
-      <p><strong>Why it matched:</strong> similarity ${item.why.similarity.toFixed(3)}${item.why.matchedTerms.length ? ` · shared terms: ${item.why.matchedTerms.map(esc).join(', ')}` : ''}</p></div>` : '';
+  const rr = typeof item.why?.rerankScore === 'number';
+  const bar = rr ? item.why.rerankScore : item.why?.similarity;
+  const why = item.why && state.presenter ? `<div class="why"><div class="sim-bar" title="${rr ? 'Voyage AI rerank relevance score' : 'vectorSearchScore'}"><span style="width:${Math.round(bar * 100)}%"></span></div>
+      <p><strong>Why it matched:</strong> ${rr ? `rerank ${item.why.rerankScore.toFixed(3)} · ` : ''}similarity ${item.why.similarity.toFixed(3)}${item.why.matchedTerms.length ? ` · shared terms: ${item.why.matchedTerms.map(esc).join(', ')}` : ''}</p></div>` : '';
   const isFav = favorites().has(item.productId);
   return `<article class="card">
     <div class="card-media">${productImage(item.category)}

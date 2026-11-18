@@ -1,0 +1,61 @@
+{
+  "$jsonSchema": {
+    "bsonType": "object",
+    "required": [
+      "_id",
+      "schemaVersion",
+      "accountId",
+      "type",
+      "items"
+    ],
+    "properties": {
+      "_id": {
+        "bsonType": "string"
+      },
+      "schemaVersion": {
+        "bsonType": "int",
+        "minimum": 1
+      },
+      "accountId": {
+        "bsonType": "string",
+        "minLength": 1
+      },
+      "type": {
+        "enum": [
+          "reorder",
+          "favorites"
+        ]
+      },
+      "source": {
+        "bsonType": "string"
+      },
+      "items": {
+        "bsonType": "array",
+        "maxItems": 50,
+        "items": {
+          "bsonType": "object",
+          "required": [
+            "sku"
+          ],
+          "properties": {
+            "sku": {
+              "bsonType": "string",
+              "pattern": "^MP-\\d{6}$"
+            },
+            "lastOrderedAt": {
+              "bsonType": "date"
+            },
+            "lastQuantity": {
+              "bsonType": "int",
+              "minimum": 0
+            },
+            "timesOrdered": {
+              "bsonType": "int",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    }
+  }
+}

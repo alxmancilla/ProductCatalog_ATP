@@ -72,6 +72,24 @@ export function createReranker(env = process.env) {
   };
 }
 
+// voyage-4 family models share one embedding space, so documents and queries may use different members.
+const VOYAGE_4_FAMILY = new Set(['voyage-4-large', 'voyage-4', 'voyage-4-lite', 'voyage-4-nano']);
+
+/**
+ * Can queries from `embedder` be compared with documents embedded as `stored` ({ model: id, dims })?
+ * Returns { ok, reason }. A dimension mismatch makes $vectorSearch fail; a model mismatch silently
+ * degrades relevance, which is worse.
+ */
+export function checkEmbeddingCompatibility(stored, embedder) {
+  if (!stored?.model) return { ok: true, reason: 'no stored embedding metadata to compare' };
+  if (stored.dims !== embedder.dims) return { ok: false, fatal: true, reason: `stored vectors have ${stored.dims} dims but ${embedder.id} produces ${embedder.dims}. Re-seed or set VOYAGE_DIMS=${stored.dims}.` };
+  const docModel = stored.model.replace(/^voyage:/, '');
+  const queryModel = embedder.queryModel || embedder.model;
+  if (stored.model === embedder.id && queryModel === embedder.model) return { ok: true, reason: `stored embeddings match ${embedder.id}` };
+  if (VOYAGE_4_FAMILY.has(docModel) && VOYAGE_4_FAMILY.has(queryModel)) return { ok: true, reason: `voyage-4 shared space (documents: ${docModel}, queries: ${queryModel})` };
+  return { ok: false, reason: `documents were embedded with ${stored.model} but queries use ${queryModel}; similarity scores are meaningless. Re-seed (npm run seed) or set VOYAGE_MODEL to match.` };
+}
+
 function fnv(str) {
   let h = 0x811c9dc5;
   for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193); }

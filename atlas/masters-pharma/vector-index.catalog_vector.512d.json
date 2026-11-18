@@ -4,7 +4,8 @@
       "type": "vector",
       "path": "embedding",
       "numDimensions": 512,
-      "similarity": "cosine"
+      "similarity": "cosine",
+      "quantization": "scalar"
     },
     {
       "type": "filter",
