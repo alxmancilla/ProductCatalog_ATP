@@ -4,7 +4,6 @@ Embedding providers.
    queries use input_type=query, as recommended by Voyage AI.
  - local:  SIMULATED embeddings. Feature hashing of tokens, bigrams and profile concept hints into a
    fixed-size vector. Deterministic, offline, and clearly NOT a learned semantic model.
-   Bit-for-bit identical to the Node.js implementation.
 """
 from __future__ import annotations
 

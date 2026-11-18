@@ -1,6 +1,5 @@
 """
-Read-only demo HTTP API + static frontend (the unchanged ../public folder), on FastAPI.
-Same endpoints and JSON shapes as the Node.js server, so public/app.js works as-is.
+Read-only demo HTTP API + static frontend (../public), on FastAPI.
 
 Run:  uv run python -m catalog_demo.server     (or: uv run uvicorn catalog_demo.server:app)
 """

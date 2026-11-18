@@ -36,7 +36,6 @@ For each delta record:
 4. **Re-embed only if the embedding text changed** (`embeddingMeta.sourceHash`). An identical record is a no-op.
 5. **Apply** with `bulk_write` (replace/upsert + discontinue). In mock mode the script prints the plan.
 
-The Node.js version implements the same logic in `src/sync/sourceSync.js` (`npm run sap:sync`).
 
 Sample: `profiles/masters-pharma/sap-delta.sample.json` → 1 update with re-embed, 1 insert, 1 discontinue, 1 rejected (missing dosage form).
 

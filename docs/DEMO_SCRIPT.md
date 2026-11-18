@@ -10,7 +10,7 @@
 >
 > The detailed beats below still apply in Presenter mode.
 
-**Setup:** from `python/`, run `uv run python -m catalog_demo.server` (or `DATA_MODE=atlas uv run python -m catalog_demo.server`). The Node.js version starts with `npm start` from the repository root. Open http://localhost:3000. Check the badges under the header. **Green** means it is running on Atlas. **Amber** means it is simulated. Say which one the audience is seeing. Never call amber results "Atlas Vector Search".
+**Setup:** from `python/`, run `uv run python -m catalog_demo.server` (or `DATA_MODE=atlas uv run python -m catalog_demo.server`). Open http://localhost:3000. Check the badges under the header. **Green** means it is running on Atlas. **Amber** means it is simulated. Say which one the audience is seeing. Never call amber results "Atlas Vector Search".
 
 ---
 

@@ -18,7 +18,7 @@ from typing import Mapping
 
 import httpx
 
-from .fusion import fuse  # noqa: F401  (re-exported, as in the Node.js version)
+from .fusion import fuse  # noqa: F401  (re-exported)
 from .jsutil import js_str, uniq
 
 

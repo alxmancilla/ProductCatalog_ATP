@@ -62,7 +62,7 @@ class AtlasEngine:
         # - compressors: zlib is built into Python; worthwhile when the app runs far from the cluster.
         #   Set MONGODB_COMPRESSORS=none when co-located in the same region.
         # - serverSelectionTimeoutMS 8000: fail fast at startup if the cluster is unreachable.
-        # - tz_aware: dates come back as aware UTC datetimes (same instants the Node driver returns).
+        # - tz_aware: dates come back as aware UTC datetimes.
         options = {
             'minPoolSize': int(env.get('MONGODB_MIN_POOL_SIZE') or 2),
             'serverSelectionTimeoutMS': 8000,

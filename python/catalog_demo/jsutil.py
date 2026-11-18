@@ -1,6 +1,6 @@
 """
-Small helpers that reproduce JavaScript semantics the Node.js version relies on, so the Python port
-generates the same SKUs, prices, embeddings and index-definition hashes as the original.
+Small helpers that reproduce JavaScript semantics (from the original Node.js version), so data generation,
+simulated embeddings and index-definition hashes stay the same as for catalogs and indexes already deployed.
 """
 from __future__ import annotations
 

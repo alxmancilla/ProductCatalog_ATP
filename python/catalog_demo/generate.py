@@ -1,6 +1,6 @@
 """
 Deterministically generate synthetic catalog products and account-specific offers from a profile.
-Same profile + count + seed => same SKUs, prices and lists as the Node.js version (same PRNG).
+Same profile + count + seed => same SKUs, prices and lists (deterministic PRNG).
 """
 from __future__ import annotations
 

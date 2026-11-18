@@ -27,7 +27,6 @@ Select a profile with `PROFILE=<id>`. `profiles/northwind-outdoor/` is a fiction
 14. From `python/`, run `PROFILE=<new-id> uv run scripts/eval_semantic.py` and `PROFILE=<new-id> uv run python -m catalog_demo.server`. `uv run pytest` checks the shipped profiles; add tests for your profile next to `python/tests/test_catalog.py` if you need them.
 15. For Atlas, from `python/`: `uv run scripts/print_indexes.py`, then `uv run scripts/seed.py`, then `uv run scripts/create_indexes.py`.
 
-With the Node.js version, the equivalents are `npm run eval:semantic`, `npm start`, `npm run print-indexes`, `npm run seed` and `npm run indexes` (see the command table in the README).
 
 ### Shopper-experience settings
 - `synthetic.json → categories.<id>.titleTemplate`: the shopper-facing **title** of a product family, without pack details (for example `{activeIngredient} {attributes.strength} {attributes.dosageForm}`). The SKU-level `name` keeps the full detail.

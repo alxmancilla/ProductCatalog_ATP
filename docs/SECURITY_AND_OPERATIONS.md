@@ -10,7 +10,7 @@ The application decides *who* is entitled (demo persona, or a verified identity 
 | `catalog_account_app` | custom `catalogAccountRead` | `find` on `products`, `offers`, `account_lists`, `catalog_meta` | App: only after an entitled persona is resolved (offers, family `$lookup`, reorder list) |
 | `catalog_writer` | `readWrite` + `dbAdmin` on the demo DB | Write data, validators, B-tree and search indexes | `seed.py`, `sap_sync.py`, `create_indexes.py` |
 
-The app opens **two connection pools** (`python/catalog_demo/engines/atlas.py`; `src/engines/atlas.js` in the Node.js version). Verified on Atlas (`uv run scripts/atlas_smoke.py`):
+The app opens **two connection pools** (`python/catalog_demo/engines/atlas.py`). Verified on Atlas (`uv run scripts/atlas_smoke.py`):
 - `catalog_public_app` reading `offers` → `Unauthorized`.
 - `catalog_account_app` writing anything → `Unauthorized`.
 - None of the three users can read other databases on the cluster.
@@ -39,7 +39,7 @@ Search and vector index definitions are generated from the profile. Changing a d
 2. **Build alongside.** `uv run scripts/create_indexes.py` creates the new version *next to* the live one, and the live one keeps serving.
 3. **Cut over when ready.** Once the new version is `READY` and queryable, the script writes a single pointer document, `catalog_meta.activeIndexes = { search, vector, previous, activatedAt, embeddingModel, dims }`. If a build fails or times out, the pointer is **not** switched.
 4. **Apps follow the pointer.** Each app instance re-reads it every `INDEX_POINTER_REFRESH_MS` (default 30 s), and all query builders use the active names.
-5. **Retention and rollback.** The previous version is kept. `--rollback` flips back instantly with no rebuild; `--prune` drops everything except the active versions once you're satisfied. `--status` lists versions and the pointer. (Node.js: `npm run indexes:rollback`, `indexes:prune`, `indexes:status`.)
+5. **Retention and rollback.** The previous version is kept. `--rollback` flips back instantly with no rebuild; `--prune` drops everything except the active versions once you're satisfied. `--status` lists versions and the pointer.
 
 Both implementations compute the same index names and share the same pointer document, so indexes deployed by one are used by the other.
 

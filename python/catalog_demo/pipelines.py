@@ -25,7 +25,7 @@ def set_active_indexes(search: str | None = None, vector: str | None = None, **_
 
 
 def versioned_index_name(base: str, definition: dict) -> str:
-    """Content-addressed index name: same definition → same name (and same as the Node.js version)."""
+    """Content-addressed index name: same definition → same name."""
     return f"{base}_{hashlib.sha1(js_json(definition).encode('utf-8')).hexdigest()[:8]}"
 
 

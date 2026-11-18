@@ -1,14 +1,8 @@
-# Catalog discovery demo — Python implementation (default)
+# Catalog discovery demo — Python implementation
 
-This is the default implementation of the demo. Setup, Atlas mode, architecture and results are in the [main README](../README.md).
-The Node.js version in the repository root has the same features and API. Both share `profiles/`, `public/` (the browser UI, unchanged), `atlas/` and `.env`.
+Setup, Atlas mode, architecture and results are in the [main README](../README.md). The app uses the shared `profiles/`, `public/` (the browser UI), `atlas/` and `.env` in the repository root.
 
-| Node.js | Python |
-|---|---|
-| `mongodb` driver | `pymongo` (native async `AsyncMongoClient`) |
-| `node:http` | FastAPI + uvicorn |
-| `fetch` (Voyage / OpenAI / Anthropic) | `httpx` |
-| `node --test` | `pytest` + `pytest-asyncio` |
+Stack: `pymongo` (native async `AsyncMongoClient`), FastAPI + uvicorn, `httpx` (Voyage / OpenAI / Anthropic), `pytest` + `pytest-asyncio`.
 
 ## Run
 
@@ -25,23 +19,14 @@ The server reads `../.env`. Set `DATA_MODE=mock` for an in-memory demo with no c
 
 ## Scripts
 
-| Node.js | Python |
+| Command | Purpose |
 |---|---|
-| `npm run seed` | `uv run scripts/seed.py [--count N] [--dry-run]` |
-| `npm run indexes` (`--status`, `--rollback`, `--prune`) | `uv run scripts/create_indexes.py` (same flags) |
-| `npm run print-indexes` | `uv run scripts/print_indexes.py [--out DIR]` |
-| `npm run eval:semantic` | `uv run scripts/eval_semantic.py` |
-| `npm run sap:sync` | `uv run scripts/sap_sync.py [--file F] [--dry-run]` |
-| `npm run atlas:smoke` | `uv run scripts/atlas_smoke.py` |
-
-## Compatibility with the Node.js version
-
-The port was checked to give the same output as the Node.js version:
-
-- **Data generation** uses the same random-number generator, number formatting and rounding. The same profile and seed produce the same SKUs, prices, offers and reorder lists.
-- **Simulated local embeddings** are bit-for-bit identical, so mock-mode rankings match.
-- **API responses** in mock mode match field for field, including rankings, facets and debug pipelines. The only differences are timing fields.
-- **Index definitions and versioned index names** are identical. Both versions can use the same seeded database, Atlas indexes and `catalog_meta.activeIndexes` pointer. You can seed with one version and serve with the other.
+| `uv run scripts/seed.py [--count N] [--dry-run]` | Generate and load the catalog |
+| `uv run scripts/create_indexes.py [--status \| --rollback \| --prune]` | Blue/green Atlas Search + Vector Search indexes |
+| `uv run scripts/print_indexes.py [--out DIR]` | Write index/validator definitions to `atlas/` |
+| `uv run scripts/eval_semantic.py` | Semantic search quality (hit@1, P@5) |
+| `uv run scripts/sap_sync.py [--file F] [--dry-run]` | Apply an SAP delta |
+| `uv run scripts/atlas_smoke.py` | End-to-end checks against Atlas |
 
 ## Layout
 

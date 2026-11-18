@@ -5,8 +5,7 @@
   uv run scripts/create_indexes.py --rollback    # point the app back to the previous versions (no rebuild)
   uv run scripts/create_indexes.py --status      # show versions, status and the active pointer
 
-Index names are content-addressed (`<base>_<sha1(definition)[0:8]>`) and identical to the Node.js version's,
-so both implementations share the same deployed indexes and `catalog_meta.activeIndexes` pointer.
+Index names are content-addressed (`<base>_<sha1(definition)[0:8]>`): an unchanged definition keeps its name.
 """
 import asyncio
 import os

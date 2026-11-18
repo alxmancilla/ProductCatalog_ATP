@@ -6,7 +6,7 @@ A runnable proof of concept showing how MongoDB Atlas supports a **flexible prod
 
 ## Implementations
 
-The demo is implemented in **Python (default)** in [`python/`](python/README.md). A **Node.js** version with the same features is kept in `src/`, `scripts/` and `test/`. Both share `profiles/`, `public/` (the browser UI), `atlas/` and `.env`. They produce identical data, API responses, index definitions and versioned index names, so they can use the same seeded Atlas database interchangeably. All commands below are for Python; the [Node.js equivalents](#nodejs-version) are listed at the end of this section.
+The demo is implemented in **Python** in [`python/`](python/README.md). It uses the shared `profiles/`, `public/` (the browser UI), `atlas/` and `.env` in the repository root. All commands below run from `python/`.
 
 ## Quick start (no cluster needed)
 
@@ -35,22 +35,6 @@ Run the commands from `python/`.
 6. Optional: `uv run scripts/atlas_smoke.py` runs 29 read-only checks against the cluster, and `uv run scripts/eval_semantic.py` scores discovery quality.
 
 If you change the embedding provider, run steps 3–4 again, because the vector dimensions differ (local = 512, Voyage = 1024).
-
-### Node.js version
-
-Requires Node 20+. Run from the repository root.
-
-| Python (`python/`) | Node.js (repository root) |
-| --- | --- |
-| `uv sync` | `npm install` |
-| `uv run pytest` | `npm test` |
-| `uv run python -m catalog_demo.server` | `npm start` |
-| `uv run scripts/seed.py [--count N] [--dry-run]` | `npm run seed [-- --count N]` |
-| `uv run scripts/create_indexes.py [--status \| --rollback \| --prune]` | `npm run indexes` / `indexes:status` / `indexes:rollback` / `indexes:prune` |
-| `uv run scripts/print_indexes.py` | `npm run print-indexes` |
-| `uv run scripts/eval_semantic.py` | `npm run eval:semantic` |
-| `uv run scripts/sap_sync.py [--dry-run]` | `npm run sap:sync` |
-| `uv run scripts/atlas_smoke.py` | `npm run atlas:smoke` |
 
 ## Shopper experience (what a buyer sees)
 
@@ -87,7 +71,7 @@ Requires Node 20+. Run from the repository root.
 
 **Data flow:** profile + synthetic templates → generator → validated product documents → embedding text (public fields only) → embeddings → `products`. Offers are generated per fictional account → `offers`. At query time, the browser sends a demo persona header. The server resolves persona → role → entitlement from the profile, runs Atlas queries that project **public fields only**, and adds `offers` fields only when the role allows it.
 
-**Stack choice:** Python with FastAPI, the official `pymongo` driver (≥ 4.13, using its native async `AsyncMongoClient`; BSON float32 vectors need ≥ 4.10) and `httpx` for the Voyage and LLM APIs, plus a vanilla HTML/JS front end with no build step. Pipelines are plain Python dicts that read almost exactly like the MQL in the Atlas docs. Python code paths below are relative to `python/catalog_demo/`. The Node.js version (`node:http`, `mongodb` driver ≥ 6.6, one dependency) mirrors the same module layout in `src/`.
+**Stack choice:** Python with FastAPI, the official `pymongo` driver (≥ 4.13, using its native async `AsyncMongoClient`; BSON float32 vectors need ≥ 4.10) and `httpx` for the Voyage and LLM APIs, plus a vanilla HTML/JS front end with no build step. Pipelines are plain Python dicts that read almost exactly like the MQL in the Atlas docs. Python code paths below are relative to `python/catalog_demo/`.
 
 ## Data model
 
@@ -134,7 +118,7 @@ Requires Node 20+. Run from the repository root.
 - **Aggregation:** `$match` → `$group` gives the category counts. Result shaping uses `$project` with the profile's public-field whitelist plus `$meta` scores.
 
 **Verified against current MongoDB docs (Nov 2026):**
-- `$vectorSearch` syntax and limits: must be the first stage, `numCandidates` ≤ 10,000, filters must use indexed `filter` fields. BSON float32 vectors need PyMongo ≥ 4.10 (Node driver ≥ 6.6).
+- `$vectorSearch` syntax and limits: must be the first stage, `numCandidates` ≤ 10,000, filters must use indexed `filter` fields. BSON float32 vectors need PyMongo ≥ 4.10.
 - Atlas **automated embeddings** (`autoEmbed`) is still **Preview**, so this demo generates embeddings in the app. That works on all GA clusters.
 - Hybrid fusion: `$rankFusion` requires MongoDB 8.0+ (`$scoreFusion` 8.3+). The interactive Keyword and Describe-it tabs stay separate, visible paths with shared filters. **RAG retrieval** is hybrid. In Atlas mode on 8.0+ it uses a single `$rankFusion` query (vector + limited `$search`, with `$project` applied after fusion). On older clusters, or in mock mode, it runs two parallel results-only queries (no facets or count) fused with the same RRF formula (k = 60) in app code. This is detected from `buildInfo` and can be overridden with `HYBRID_FUSION=server|app`.
 
@@ -145,7 +129,7 @@ Requires Node 20+. Run from the repository root.
 - **Providers:** Voyage AI `voyage-4-lite` (1024 dims, configurable) when `VOYAGE_API_KEY` is set. Otherwise a **simulated** local embedder: hashed tokens, bigrams, and the profile's `semanticHints` concepts. It runs offline and is deterministic, but it is **not** a learned model. The UI, the API `status`, and `embeddingMeta.simulated` all say so.
 - **Refresh:** `embeddingMeta.sourceHash` is a hash of the embedding text. In production, re-embed when the hash changes, for example with a change stream or Atlas Trigger on `products` that queues changed SKUs to an embedding worker. Re-embed everything when the model changes. Atlas does not do this automatically for app-generated vectors.
 - **Model check at startup (Atlas mode):** the app reads `embeddingMeta` from a stored product and compares it with the query model. A dimension mismatch stops startup; a different model (outside the voyage-4 family, which shares one embedding space) logs a warning and is reported in `status.embeddingCheck` and on the UI badge's tooltip.
-- **Quantization:** the vector index uses `quantization: "scalar"` (int8 in the search graph, about 4× less search-node memory; full-fidelity vectors stay on disk). Set `VECTOR_QUANTIZATION=binary` for the smallest footprint or `none` for full precision. Changing it gives the index a new versioned name, so `create-indexes` rebuilds it alongside the live one and cuts over safely.
+- **Quantization:** the vector index uses `quantization: "scalar"` (int8 in the search graph, about 4× less search-node memory; full-fidelity vectors stay on disk). Set `VECTOR_QUANTIZATION=binary` for the smallest footprint or `none` for full precision. Changing it gives the index a new versioned name, so `create_indexes.py` rebuilds it alongside the live one and cuts over safely.
 
 ## Reranking
 
@@ -159,10 +143,9 @@ When `VOYAGE_API_KEY` is set, semantic and hybrid (RAG) retrieval add a second s
 | `profiles/northwind-outdoor/` | Compact fictional non-pharma profile |
 | `python/catalog_demo/` | **Default implementation:** profile loader, generator, validator, embeddings, pipelines, Atlas & mock engines, access rules, FastAPI server |
 | `python/scripts/` | `seed.py` (`--count`, `--dry-run`), `create_indexes.py`, `print_indexes.py`, `eval_semantic.py`, `sap_sync.py`, `atlas_smoke.py` |
-| `python/tests/` | 88 pytest checks |
-| `public/` | Demo UI shared by both implementations (accessible labels, ARIA combobox autocomplete, loading/empty/error states) |
-| `atlas/masters-pharma/` | Generated index, validator, and synonym definitions (512-dim local variant; regenerate with `print_indexes.py`) |
-| `src/`, `scripts/`, `test/` | Node.js implementation (same features and module layout) |
+| `python/tests/` | 93 pytest checks |
+| `public/` | Demo UI (accessible labels, ARIA combobox autocomplete, loading/empty/error states) |
+| `atlas/masters-pharma/` | Generated index, validator, and synonym definitions (1024-dim Voyage and 512-dim local vector indexes; regenerate with `print_indexes.py`) |
 | `docs/DEMO_SCRIPT.md` | 6-minute presenter script |
 | `docs/PROFILE_GUIDE.md` | How to reuse for another retailer |
 | `docs/SECURITY_AND_OPERATIONS.md` | Least-privilege DB users (database-enforced price boundary) and blue/green search-index deployment |
@@ -172,15 +155,15 @@ When `VOYAGE_API_KEY` is set, semantic and hybrid (RAG) retrieval add a second s
 
 ## Test results
 
-**Python (Nov 17 2026):** `uv run pytest` → **93/93 pass** (about 5 s, mock mode). The Python port was checked against the Node.js version:
+**Python (Nov 17 2026):** `uv run pytest` → **93/93 pass** (about 5 s, mock mode). When it was ported from an earlier Node.js version (since removed), it was checked to match it:
 - Same profile and seed produce the same products, offers and reorder lists (3,000 products, 6,000 offers), and the simulated embeddings are bit-for-bit identical.
 - 25 API requests in mock mode return the same JSON (rankings, facets, debug pipelines), except timing fields.
 - All 8 generated Atlas definition files and the versioned index names are identical.
 - `eval_semantic.py` gives the same scores in mock mode, and `atlas_smoke.py` passes **29/29** on Atlas with the same quality numbers as the Node.js smoke test.
 
-The history below was measured with the Node.js version, before the port. The Python version reproduces its current results.
+The history below was measured with the earlier Node.js version, before the port. The Python version reproduces its results.
 
-**Node.js (mock mode, Node 24):** `npm test` → **94/94 pass**. At the time of the history below it was **75/75**. Twelve checks in `test/experience.test.js` cover: titles shared per family; family axes and access; grouped results; single-box routing including refusal; filter suggestions; and the reorder-list boundary over HTTP. Before those, **63/63**: Twelve checks cover review items 5–8: binData float32 round-trip and size; ENN, ANN 20× and ANN 40× planning; results-only hybrid retrieval; the `$rankFusion` pipeline shape; and `lowerBound` counts. Before those, Three checks were added after the MongoDB review: every identifier `$or` branch is indexed and SKU uses `_id`; the grouped text clauses cover every weighted path exactly once; and the offers validator rejects bad records. The keyword-pipeline test now asserts a single round trip. The 15 new checks cover: SAP material numbers and provenance; lookup with or without leading zeros; field-map coercion; a sample delta producing an update with re-embed, an insert, a discontinue and a rejection; identical deltas being no-ops; RAG answers citing only retrieved SKUs; hybrid retrieval finding exact keyword matches; prices and stock never appearing in the prompt for buyers; fabricated citations being flagged; clinical questions refused before generation; and `/api/ask` over HTTP. The original 33 checks cover:
+**Earlier Node.js test history:** **75/75** at the time of the runs below. Twelve checks (now `python/tests/test_experience.py`) cover: titles shared per family; family axes and access; grouped results; single-box routing including refusal; filter suggestions; and the reorder-list boundary over HTTP. Before those, **63/63**: Twelve checks cover review items 5–8: binData float32 round-trip and size; ENN, ANN 20× and ANN 40× planning; results-only hybrid retrieval; the `$rankFusion` pipeline shape; and `lowerBound` counts. Before those, Three checks were added after the MongoDB review: every identifier `$or` branch is indexed and SKU uses `_id`; the grouped text clauses cover every weighted path exactly once; and the offers validator rejects bad records. The keyword-pipeline test now asserts a single round trip. The 15 new checks cover: SAP material numbers and provenance; lookup with or without leading zeros; field-map coercion; a sample delta producing an update with re-embed, an insert, a discontinue and a rejection; identical deltas being no-ops; RAG answers citing only retrieved SKUs; hybrid retrieval finding exact keyword matches; prices and stock never appearing in the prompt for buyers; fabricated citations being flagged; clinical questions refused before generation; and `/api/ask` over HTTP. The original 33 checks cover:
 - Profile validity, and detection of a field listed as both public and restricted.
 - The generator is deterministic, covers all categories, stays schema-valid, never writes restricted fields onto product docs, and can produce 15,000 unique SKUs (~0.1 s).
 - Keyword: ingredient ranking, `unit dose` ranking, `ud` synonym, autocomplete, category + attribute filters, category-adaptive facets.
@@ -189,9 +172,9 @@ The history below was measured with the Node.js version, before the port. The Py
 - Semantic: 7 labeled Masters queries and 2 Northwind queries; pre-filters respected; clinical queries refused; disclaimer and simulated label present.
 - Atlas definitions: every facet path is mapped as `token`; `$vectorSearch` is the first stage and only uses indexed filters; the keyword `$project` excludes restricted fields and embeddings.
 
-`npm run eval:semantic` (simulated embeddings, 700-SKU seed): **hit@1 7/7, mean P@5 0.94** (the prefilled-syringe query scores 0.60 because only 3 matching SKUs exist in the seed). Northwind: hit@1 2/2, P@5 0.90.
+`uv run scripts/eval_semantic.py` (simulated embeddings, 700-SKU seed): **hit@1 7/7, mean P@5 0.94** (the prefilled-syringe query scores 0.60 because only 3 matching SKUs exist in the seed). Northwind: hit@1 2/2, P@5 0.90.
 
-### First Atlas run (Nov 16 2026: MongoDB 9.0.7, Voyage `voyage-4-lite` via the Atlas-issued key, 700 SKUs) — `npm run atlas:smoke`
+### First Atlas run (Nov 16 2026: MongoDB 9.0.7, Voyage `voyage-4-lite` via the Atlas-issued key, 700 SKUs) — `uv run scripts/atlas_smoke.py`
 - **Infrastructure: 15/15 pass.**
   - Seed and validator rejection work, and both search indexes became queryable.
   - Vectors are stored as `binData` float32 (4,098 bytes each).
@@ -208,7 +191,7 @@ The history below was measured with the Node.js version, before the port. The Py
   - **Near-duplicates are grouped** (`search.collapseField: "name"`), using an aggregation `$group` after `$vectorSearch` / `$rankFusion` with 4× over-fetch. Cards show "also from N other manufacturers".
   - **Hybrid** uses weights 0.7 vector / 0.3 keyword, and the lexical branch only receives the question's content words (`keywordify`).
   - **Result:** vector hit@1 5/7, P@5 0.66; **hybrid hit@1 5/7, P@5 0.66** (up from 3/7, 0.46).
-- **Fixing the two misses (Nov 16 2026).** Two general changes, both measured on Atlas with `npm run eval:semantic` and `npm run atlas:smoke`:
+- **Fixing the two misses (Nov 16 2026).** Two general changes, both measured on Atlas with `uv run scripts/eval_semantic.py` and `uv run scripts/atlas_smoke.py`:
   1. **Embedding model:** `voyage-4-large` for documents *and* queries.
 
      | | voyage-4-lite | voyage-4 | voyage-4-large |
@@ -227,7 +210,7 @@ The history below was measured with the Node.js version, before the port. The Py
   - **Caveat:** 7 labeled queries is a tiny, synthetic set, and the weights were picked on it. Validate on real Masters search logs before treating these numbers as representative.
 - Note: `$rankFusion` can report the same rank for documents with identical lexical scores (identical text from different labelers), which is expected. It reports `rank: "NA"` for inputs that didn't return a document; those are now omitted from "retrieved via".
 
-- **Shopper-UX iteration on Atlas (`npm run atlas:smoke`, 25/27):**
+- **Shopper-UX iteration on Atlas (`uv run scripts/atlas_smoke.py`, 25/27):**
   - Grouped keyword results: 6 products / 27 SKUs for "atorvastatin" in one round trip.
   - Single-box routing works: identifier ~110 ms, hybrid ~900 ms on first call (includes building the suggestion vocabulary), answer ~340 ms.
   - "bulk bottles" suggests *Package type = Bottle*.
@@ -267,7 +250,7 @@ The history below was measured with the Node.js version, before the port. The Py
 - Facet counts use standard (non drill-sideways) faceting: once you select a value, other values of that same facet disappear.
 - The evaluation set is small and synthetic. A 700- or 15,000-SKU synthetic seed **does not prove production performance or relevance**.
 - Persona switching is a demo header, **not authentication**.
-- **To verify on first Atlas run:** that `$rankFusion` returns `scoreDetails.details[].inputPipelineName/rank` as used for the "retrieved via" labels (the results don't depend on it); that `binData` vectors index correctly with your driver version (PyMongo ≥ 4.10, Node driver ≥ 6.6); and that `$search` `sort` (browse mode, no query) is accepted together with the `facet` collector on your cluster version. If it isn't, drop `sort` for browse or sort with `$sort` inside the `docs` branch.
+- **To verify on first Atlas run:** that `$rankFusion` returns `scoreDetails.details[].inputPipelineName/rank` as used for the "retrieved via" labels (the results don't depend on it); that `binData` vectors index correctly with your driver version (PyMongo ≥ 4.10); and that `$search` `sort` (browse mode, no query) is accepted together with the `facet` collector on your cluster version. If it isn't, drop `sort` for browse or sort with `$sort` inside the `docs` branch.
 - SAP integration is simulated: the `ZZ_*` field names are assumptions, and no SAP connection exists. RAG generation was only exercised with the template fallback and a stub LLM. No real LLM has been evaluated.
 
 ## Production considerations — decisions to validate with the retailer
