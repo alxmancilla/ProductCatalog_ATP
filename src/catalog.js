@@ -1,5 +1,5 @@
 import { generateCatalog } from './generate.js';
-import { createEmbedder } from './embed.js';
+import { createEmbedder, createReranker } from './embed.js';
 import { embeddingText, tokenize, conceptsIn, sha1, keywordify } from './text.js';
 import { createMockEngine } from './engines/mock.js';
 import { resolvePersona, shapeProduct, accessSummary, canSeeAccountFields } from './access.js';
@@ -25,6 +25,8 @@ export async function embedProducts(profile, embedder, products) {
 export async function createCatalogService(profile, env = process.env) {
   const mode = (env.DATA_MODE || 'mock').toLowerCase();
   const embedder = createEmbedder(profile, env);
+  const reranker = createReranker(env);
+  const rerankDepth = Number(env.RERANK_CANDIDATES_FACTOR || 3);
   let engine;
   if (mode === 'atlas') {
     const { createAtlasEngine } = await import('./engines/atlas.js');
@@ -51,6 +53,7 @@ export async function createCatalogService(profile, env = process.env) {
       ? (embedder.simulated ? 'Atlas Vector Search over SIMULATED local embeddings' : `Atlas Vector Search · ${embedder.label}`)
       : `SIMULATED vector search (local cosine scan) · ${embedder.label}`,
     embedder: { id: embedder.id, dims: embedder.dims, simulated: embedder.simulated, label: embedder.label },
+    reranker: reranker ? { id: reranker.id, label: reranker.label } : null,
     accessModel: mode === 'atlas'
       ? (engine.leastPrivilege ? 'least-privilege DB users (public: products only · account: + offers/account lists)' : 'single DB user (MONGODB_URI) — set MONGODB_URI_PUBLIC/_ACCOUNT for DB-enforced boundary')
       : 'mock mode (in-process)',
@@ -100,6 +103,24 @@ export async function createCatalogService(profile, env = process.env) {
     }));
   }
 
+  /**
+   * Second-stage reranking with a Voyage AI cross-encoder. Items keep their first-stage score;
+   * `rerankScore` is added. On API failure the first-stage order is kept (search stays available).
+   */
+  async function rerankItems(q, items, limit) {
+    if (!reranker || items.length < 2) return { items: items.slice(0, limit), debug: null };
+    const started = Date.now();
+    try {
+      const ranked = await reranker.rerank(q, items.map((i) => embeddingText(profile, i.doc)), limit);
+      return {
+        items: ranked.map((r) => ({ ...items[r.index], rerankScore: Number(r.score.toFixed(4)) })),
+        debug: { model: reranker.model, candidates: items.length, returned: ranked.length, ms: Date.now() - started },
+      };
+    } catch (err) {
+      return { items: items.slice(0, limit), debug: { model: reranker.model, error: err.message, fallback: 'first-stage order' } };
+    }
+  }
+
   async function identifierLookup(id, persona) {
     const r = await engine.findByIdentifier(normalizeId(id));
     return {
@@ -127,14 +148,16 @@ export async function createCatalogService(profile, env = process.env) {
       const blocked = (profile.contentPolicy?.semanticBlockedTerms || []).find((t) => lower.includes(t));
       if (blocked) return { kind: 'semantic', blocked: true, items: [], total: 0, note: profile.contentPolicy.blockedMessage, access: accessSummary(profile, persona) };
       const [queryVector, plan] = await Promise.all([embedder.embedQuery(q), vectorPlan({ category, filters })]);
-      const r = await engine.vectorSearch({ queryVector, category, filters, limit, plan });
+      const r = await engine.vectorSearch({ queryVector, category, filters, limit: reranker ? limit * rerankDepth : limit, plan });
+      const rr = await rerankItems(q, r.items, limit);
       const qToks = new Set(tokenize(q).filter((t) => !STOP.has(t)));
       const qConcepts = new Set(conceptsIn(profile, q));
-      const items = r.items.map((i) => {
+      const items = rr.items.map((i) => {
         const text = embeddingText(profile, i.doc);
         const dToks = new Set(tokenize(text));
         return { ...i, why: {
           similarity: Number(i.score.toFixed(4)),
+          ...(i.rerankScore != null ? { rerankScore: i.rerankScore } : {}),
           matchedTerms: [...qToks].filter((t) => dToks.has(t)),
           matchedConcepts: embedder.simulated ? conceptsIn(profile, text).filter((c) => qConcepts.has(c)) : [],
           evidence: [i.doc.attributes?.packageDescription, i.doc.attributes?.presentation, i.doc.attributes?.supplyType, i.doc.attributes?.storageTemperature, ...(i.doc.handlingFlags || [])].filter(Boolean).slice(0, 4),
@@ -143,7 +166,7 @@ export async function createCatalogService(profile, env = process.env) {
       return {
         kind: 'semantic', query: q, total: items.length, items: await shapeAll(items, persona),
         filtersApplied: { category: category || null, ...filters },
-        access: accessSummary(profile, persona), debug: { ...r.debug, embeddedWith: embedder.label, embeddedText: 'query text only (input_type=query)' },
+        access: accessSummary(profile, persona), debug: { ...r.debug, embeddedWith: embedder.label, embeddedText: 'query text only (input_type=query)', ...(rr.debug ? { rerank: rr.debug } : {}) },
         note: 'Similarity is a discovery signal only. It does not establish equivalence, substitutability, clinical suitability, compatibility or safety. Verify SKU and attributes.',
       };
     },
@@ -158,29 +181,33 @@ export async function createCatalogService(profile, env = process.env) {
       const lexicalQuery = keywordify(q);
       const weights = { vector: 1, keyword: 1, attributes: 1, ...(profile.rag?.hybridWeights || {}) };
       const intentList = intents.map(({ path, value }) => ({ path, value }));
+      const fetchLimit = reranker ? limit * rerankDepth : limit;
       if (engine.hybridSearch) {
-        const r = await engine.hybridSearch({ q, lexicalQuery, queryVector, category, filters, limit, plan, weights, intents: intentList });
+        const r = await engine.hybridSearch({ q, lexicalQuery, queryVector, category, filters, limit: fetchLimit, plan, weights, intents: intentList });
         items = r.items.map((i) => ({ doc: i.doc, score: i.score, via: i.via }));
         debug = { ...r.debug, lexicalQuery, weights, intents: intentList };
       } else {
         const [v, k, a] = await Promise.all([
-          engine.vectorSearch({ queryVector, category, filters, limit: limit * COLLAPSE, plan }),
-          engine.keywordResults({ q: lexicalQuery, category, filters, limit: limit * COLLAPSE }),
-          intentList.length ? engine.intentResults({ intents: intentList, category, filters, limit: limit * COLLAPSE }) : { items: [] },
+          engine.vectorSearch({ queryVector, category, filters, limit: fetchLimit * COLLAPSE, plan }),
+          engine.keywordResults({ q: lexicalQuery, category, filters, limit: fetchLimit * COLLAPSE }),
+          intentList.length ? engine.intentResults({ intents: intentList, category, filters, limit: fetchLimit * COLLAPSE }) : { items: [] },
         ]);
         const fused = fuse([
           { name: 'vector', items: v.items, weight: weights.vector },
           { name: 'keyword', items: k.items, weight: weights.keyword },
           { name: 'attributes', items: a.items, weight: weights.attributes },
-        ], limit * COLLAPSE)
+        ], fetchLimit * COLLAPSE)
           .map((f) => ({ doc: f.item.doc, score: Number(f.rrf.toFixed(5)), via: f.via }));
         const key = profile.search?.collapseField;
-        items = key ? collapseItems(fused, key, limit) : fused.slice(0, limit);
+        items = key ? collapseItems(fused, key, fetchLimit) : fused.slice(0, fetchLimit);
         debug = { executedBy: `${engine.mode === 'atlas' ? 'MongoDB Atlas' : 'Local mock'} — 2 parallel queries, weighted reciprocal rank fusion in app code (k=60)`, roundTrips: intentList.length ? 3 : 2, lexicalQuery, weights, intents: intentList, vector: v.debug, keyword: k.debug, ...(a.debug ? { attributes: a.debug } : {}) };
       }
+      const rr = await rerankItems(q, items, limit);
+      items = rr.items;
+      if (rr.debug) debug = { ...debug, rerank: rr.debug };
       const shaped = await shapeAll(items.map((i) => ({ doc: i.doc, score: i.score })), persona);
       return {
-        items: shaped.map((s, n) => ({ ...s, retrievedVia: items[n].via, rrf: items[n].score })),
+        items: shaped.map((s, n) => ({ ...s, retrievedVia: items[n].via, rrf: items[n].score, ...(items[n].rerankScore != null ? { rerankScore: items[n].rerankScore } : {}) })),
         access: accessSummary(profile, persona), plan, debug,
       };
     },

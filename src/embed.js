@@ -45,6 +45,33 @@ function voyageEmbedder(env) {
   };
 }
 
+/**
+ * Voyage AI reranker (cross-encoder). Enabled when VOYAGE_API_KEY is set; disable with RERANK=off.
+ * Returns null when unavailable so callers keep the first-stage retrieval order.
+ */
+export function createReranker(env = process.env) {
+  const mode = (env.RERANK || '').toLowerCase();
+  if (['off', 'false', '0'].includes(mode) || !env.VOYAGE_API_KEY) return null;
+  if ((env.EMBEDDING_PROVIDER || '').toLowerCase() === 'local' && mode !== 'on') return null;
+  const model = env.VOYAGE_RERANK_MODEL || 'rerank-3';
+  const baseUrl = (env.VOYAGE_BASE_URL || 'https://api.voyageai.com/v1').replace(/\/$/, '');
+  return {
+    id: `voyage:${model}`, model, label: `Voyage AI ${model}`,
+    /** Returns [{ index, score }] sorted by relevance (descending). */
+    async rerank(query, documents, topK) {
+      if (!documents.length) return [];
+      const res = await fetch(`${baseUrl}/rerank`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${env.VOYAGE_API_KEY}` },
+        body: JSON.stringify({ query, documents, model, ...(topK ? { top_k: topK } : {}), truncation: true }),
+      });
+      if (!res.ok) throw new Error(`Voyage AI rerank failed: ${res.status} ${await res.text()}`);
+      const body = await res.json();
+      return body.data.map((d) => ({ index: d.index, score: d.relevance_score }));
+    },
+  };
+}
+
 function fnv(str) {
   let h = 0x811c9dc5;
   for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193); }
