@@ -12,7 +12,7 @@ Requires Python ≥ 3.11 and [uv](https://docs.astral.sh/uv/).
 cd python
 uv sync
 uv run python -m catalog_demo.server      # http://localhost:3000  (API docs: /api/docs)
-uv run pytest                             # 96 tests, mock mode
+uv run pytest                             # 97 tests, mock mode
 ```
 
 The server reads `../.env`. Set `DATA_MODE=mock` for an in-memory demo with no cluster. Set `DATA_MODE=atlas` to run real Atlas Search, Vector Search and `$rankFusion` queries.

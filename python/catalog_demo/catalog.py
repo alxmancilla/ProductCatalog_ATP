@@ -177,7 +177,7 @@ class CatalogService:
         return next((t for t in (self.profile.get('contentPolicy') or {}).get('semanticBlockedTerms') or [] if t in lower), None)
 
     async def semantic(self, q: str = '', category: str | None = None, filters: dict | None = None,
-                       persona_id: str | None = None, limit: int = 12) -> dict:
+                       persona_id: str | None = None, limit: int = 12, rerank: bool | None = None) -> dict:
         filters = filters or {}
         persona = resolve_persona(self.profile, persona_id)
         if not q.strip():
@@ -188,10 +188,15 @@ class CatalogService:
         if self._blocked_term(q):
             return {'kind': 'semantic', 'blocked': True, 'items': [], 'total': 0,
                     'note': self.profile['contentPolicy']['blockedMessage'], 'access': access_summary(self.profile, persona)}
+        use_rerank = bool(self.reranker) and rerank is not False
         query_vector, plan = await asyncio.gather(self.embedder.embed_query(q), self.vector_plan(category, filters))
         r = await self.engine.vector_search(query_vector=query_vector, category=category, filters=filters,
-                                         limit=limit * self._rerank_depth if self.reranker else limit, plan=plan)
-        ranked, rerank_debug = await self._rerank_items(q, r['items'], limit)
+                                         limit=limit * self._rerank_depth if use_rerank else limit, plan=plan)
+        if use_rerank:
+            ranked, rerank_debug = await self._rerank_items(q, r['items'], limit)
+        else:
+            ranked = r['items'][:limit]
+            rerank_debug = {'model': self.reranker.model, 'skipped': 'disabled for this request'} if self.reranker else None
         q_toks = uniq(t for t in tokenize(q) if t not in STOP)
         q_concepts = set(concepts_in(self.profile, q))
         items = []

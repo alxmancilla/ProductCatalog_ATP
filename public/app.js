@@ -88,7 +88,7 @@ async function boot() {
   });
   $('#presenterToggle').addEventListener('change', (e) => setPresenter(e.target.checked));
   $('#rerankModel').textContent = state.status?.reranker ? `(${state.status.reranker.id.replace(/^voyage:/, '')})` : '';
-  $('#rerankToggle').addEventListener('change', (e) => { state.rerank = e.target.checked; if (state.q && ['smart', 'ask'].includes(state.mode)) run(); });
+  $('#rerankToggle').addEventListener('change', (e) => { state.rerank = e.target.checked; if (state.q && RERANK_MODES.includes(state.mode)) run(); });
   $('#tabSmart').addEventListener('click', () => setMode('smart'));
   $('#tabKeyword').addEventListener('click', () => setMode('keyword'));
   $('#tabSemantic').addEventListener('click', () => setMode('semantic'));
@@ -109,6 +109,12 @@ function updateAccountUi() {
   $('#reorderBtn').hidden = !(isAccount() && state.profile.reorder);
 }
 
+const RERANK_MODES = ['smart', 'semantic', 'ask'];
+// Only shown where it has an effect: presenter mode, a configured reranker, and a reranked tab.
+function updateRerankSwitch() {
+  $('#rerankSwitch').hidden = !state.presenter || !state.status?.reranker || !RERANK_MODES.includes(state.mode);
+}
+
 function setPresenter(on) {
   state.presenter = on;
   document.body.classList.toggle('presenter-on', on);
@@ -116,13 +122,14 @@ function setPresenter(on) {
   $('#vectorBadge').hidden = !on;
   $('#ragBadge').hidden = !on || !state.profile.rag?.enabled;
   $('#hoodBtn').hidden = !on;
-  $('#rerankSwitch').hidden = !on || !state.status?.reranker;
+  updateRerankSwitch();
   if (!on && state.mode !== 'smart') setMode('smart');
   else if (state.last) renderResults(state.last);
 }
 
 function setMode(mode, rerun = true) {
   state.mode = mode;
+  updateRerankSwitch();
   for (const [id, m] of [['#tabSmart', 'smart'], ['#tabKeyword', 'keyword'], ['#tabSemantic', 'semantic'], ['#tabAsk', 'ask']]) $(id).setAttribute('aria-selected', mode === m);
   const ex = state.profile.discoveryExamples;
   const ext = state.profile.sourceOfRecord?.externalId;
@@ -172,7 +179,7 @@ async function run() {
     const rr = state.status?.reranker ? { rerank: state.rerank ? '1' : '0' } : {};
     if (state.mode === 'smart') r = await api('/api/find', { ...params, ...rr });
     else if ((state.mode === 'semantic' || state.mode === 'ask') && state.q) {
-      const [x, browse] = await Promise.all([(state.mode === 'ask' ? api('/api/ask', { ...params, ...rr }) : api('/api/semantic', params)), api('/api/search', { category: state.category, ...filterParams() })]);
+      const [x, browse] = await Promise.all([api(state.mode === 'ask' ? '/api/ask' : '/api/semantic', { ...params, ...rr }), api('/api/search', { category: state.category, ...filterParams() })]);
       r = { ...x, facets: browse.facets };
     } else r = await api('/api/search', params);
     if (id !== runId) return;

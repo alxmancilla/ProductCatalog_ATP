@@ -152,7 +152,8 @@ def build_app(ctx: Context | None = None, env: Mapping[str, str] | None = None) 
     async def semantic(request: Request):
         ctx = c(request)
         p = _parse(ctx, request)
-        return send(200, await ctx.svc.semantic(q=p['q'], category=p['category'], filters=p['filters'], persona_id=persona(request)))
+        return send(200, await ctx.svc.semantic(q=p['q'], category=p['category'], filters=p['filters'], persona_id=persona(request),
+                                                 rerank=_rerank_param(request)))
 
     @app.get('/api/products/{sku:path}')
     async def product(request: Request, sku: str):

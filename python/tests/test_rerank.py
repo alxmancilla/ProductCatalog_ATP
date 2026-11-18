@@ -103,3 +103,13 @@ def test_rerank_query_param():
     assert _rerank_param(req('rerank=off')) is False
     assert _rerank_param(req('rerank=1')) is True
     assert _rerank_param(req('')) is None
+
+
+async def test_rerank_switch_describe_it(masters):
+    fake = FakeReranker()
+    svc = await create_catalog_service(masters, ENV, reranker=fake)
+    off = await svc.semantic('unit dose tablets', limit=4, rerank=False)
+    assert fake.seen == 0 and len(off['items']) == 4
+    assert off['debug']['rerank'].get('skipped') and all('rerankScore' not in i['why'] for i in off['items'])
+    on = await svc.semantic('unit dose tablets', limit=4)
+    assert fake.seen == 12 and all('rerankScore' in i['why'] for i in on['items'])
