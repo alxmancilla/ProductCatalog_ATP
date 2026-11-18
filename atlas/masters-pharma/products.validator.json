@@ -1,0 +1,208 @@
+{
+  "$jsonSchema": {
+    "bsonType": "object",
+    "required": [
+      "_id",
+      "productId",
+      "sku",
+      "retailerId",
+      "category",
+      "name",
+      "description",
+      "attributes",
+      "status",
+      "updatedAt"
+    ],
+    "properties": {
+      "_id": {
+        "bsonType": "string"
+      },
+      "productId": {
+        "bsonType": "string"
+      },
+      "sku": {
+        "bsonType": "string",
+        "pattern": "^MP-\\d{6}$"
+      },
+      "retailerId": {
+        "enum": [
+          "masters-pharma"
+        ]
+      },
+      "category": {
+        "enum": [
+          "generic-drugs",
+          "branded-drugs",
+          "otc",
+          "vaccines",
+          "specialty-drugs",
+          "topicals",
+          "ancillary-supplies"
+        ]
+      },
+      "name": {
+        "bsonType": "string",
+        "minLength": 3
+      },
+      "description": {
+        "bsonType": "string"
+      },
+      "brand": {
+        "bsonType": "string"
+      },
+      "manufacturer": {
+        "bsonType": "string"
+      },
+      "handlingFlags": {
+        "bsonType": "array",
+        "items": {
+          "bsonType": "string"
+        }
+      },
+      "attributes": {
+        "bsonType": "object"
+      },
+      "status": {
+        "enum": [
+          "active",
+          "discontinued",
+          "draft"
+        ]
+      },
+      "updatedAt": {
+        "bsonType": "date"
+      },
+      "embedding": {
+        "bsonType": "array"
+      },
+      "sapMaterialNumber": {
+        "bsonType": "string",
+        "pattern": "^\\d{18}$"
+      }
+    },
+    "oneOf": [
+      {
+        "properties": {
+          "category": {
+            "enum": [
+              "generic-drugs"
+            ]
+          },
+          "attributes": {
+            "bsonType": "object",
+            "required": [
+              "dosageForm",
+              "strength",
+              "packageType",
+              "packageDescription"
+            ]
+          }
+        }
+      },
+      {
+        "properties": {
+          "category": {
+            "enum": [
+              "branded-drugs"
+            ]
+          },
+          "attributes": {
+            "bsonType": "object",
+            "required": [
+              "dosageForm",
+              "strength",
+              "packageType",
+              "packageDescription"
+            ]
+          }
+        }
+      },
+      {
+        "properties": {
+          "category": {
+            "enum": [
+              "otc"
+            ]
+          },
+          "attributes": {
+            "bsonType": "object",
+            "required": [
+              "dosageForm",
+              "packageType",
+              "packageDescription"
+            ]
+          }
+        }
+      },
+      {
+        "properties": {
+          "category": {
+            "enum": [
+              "vaccines"
+            ]
+          },
+          "attributes": {
+            "bsonType": "object",
+            "required": [
+              "dosageForm",
+              "presentation",
+              "storageTemperature",
+              "packageDescription"
+            ]
+          }
+        }
+      },
+      {
+        "properties": {
+          "category": {
+            "enum": [
+              "specialty-drugs"
+            ]
+          },
+          "attributes": {
+            "bsonType": "object",
+            "required": [
+              "dosageForm",
+              "strength",
+              "storageTemperature",
+              "packageDescription"
+            ]
+          }
+        }
+      },
+      {
+        "properties": {
+          "category": {
+            "enum": [
+              "topicals"
+            ]
+          },
+          "attributes": {
+            "bsonType": "object",
+            "required": [
+              "dosageForm",
+              "packageType",
+              "packageDescription"
+            ]
+          }
+        }
+      },
+      {
+        "properties": {
+          "category": {
+            "enum": [
+              "ancillary-supplies"
+            ]
+          },
+          "attributes": {
+            "bsonType": "object",
+            "required": [
+              "supplyType",
+              "packageDescription"
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,54 @@
+[
+  {
+    "_id": "syn-1",
+    "mappingType": "equivalent",
+    "synonyms": [
+      "unit dose",
+      "unit-dose",
+      "ud"
+    ]
+  },
+  {
+    "_id": "syn-2",
+    "mappingType": "equivalent",
+    "synonyms": [
+      "syringe",
+      "syringes"
+    ]
+  },
+  {
+    "_id": "syn-3",
+    "mappingType": "equivalent",
+    "synonyms": [
+      "refrigerated",
+      "cold chain",
+      "fridge",
+      "2-8 c"
+    ]
+  },
+  {
+    "_id": "syn-4",
+    "mappingType": "equivalent",
+    "synonyms": [
+      "bottle",
+      "hdpe bottle"
+    ]
+  },
+  {
+    "_id": "syn-5",
+    "mappingType": "equivalent",
+    "synonyms": [
+      "prefilled syringe",
+      "pre-filled syringe",
+      "pfs"
+    ]
+  },
+  {
+    "_id": "syn-6",
+    "mappingType": "equivalent",
+    "synonyms": [
+      "otc",
+      "over-the-counter"
+    ]
+  }
+]

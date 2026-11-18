@@ -1,0 +1,389 @@
+{
+  "id": "northwind-outdoor",
+  "retailer": {
+    "name": "Northwind Trail Supply",
+    "shortName": "Northwind",
+    "tagline": "Fictional outdoor gear retailer (reuse example)",
+    "audienceNote": "Anyone can browse. Loyalty members additionally see member pricing and pickup availability at their home store.",
+    "disclaimer": "Fictional retailer and synthetic data used only to prove the demo is profile-driven."
+  },
+  "catalog": {
+    "targetScale": 140,
+    "defaultSeedCount": 120,
+    "currency": "USD",
+    "skuPrefix": "NW",
+    "skuPattern": "^NW-\\d{6}$",
+    "productIdPrefix": "NWP"
+  },
+  "commonAttributes": [
+    {
+      "key": "title",
+      "label": "Title",
+      "path": "title",
+      "search": 6,
+      "autocomplete": true
+    },
+    {
+      "key": "name",
+      "label": "Product name",
+      "path": "name",
+      "search": 6,
+      "autocomplete": true
+    },
+    {
+      "key": "brand",
+      "label": "Brand",
+      "path": "brand",
+      "search": 3,
+      "autocomplete": true,
+      "facet": true
+    },
+    {
+      "key": "manufacturer",
+      "label": "Maker",
+      "path": "manufacturer",
+      "search": 1,
+      "facet": true
+    },
+    {
+      "key": "brandGenericDesignation",
+      "label": "Line",
+      "path": "brandGenericDesignation",
+      "facet": true
+    },
+    {
+      "key": "handlingFlags",
+      "label": "Features",
+      "path": "handlingFlags",
+      "search": 2,
+      "facet": true
+    },
+    {
+      "key": "description",
+      "label": "Description",
+      "path": "description",
+      "search": 1
+    }
+  ],
+  "categories": [
+    {
+      "id": "tents",
+      "label": "Tents",
+      "weight": 1,
+      "description": "Backpacking and camping tents.",
+      "attributes": [
+        {
+          "key": "capacity",
+          "label": "Sleeps",
+          "facet": true,
+          "required": true
+        },
+        {
+          "key": "season",
+          "label": "Season rating",
+          "facet": true,
+          "required": true,
+          "search": 2
+        },
+        {
+          "key": "trailWeight",
+          "label": "Trail weight",
+          "search": 1
+        }
+      ],
+      "icon": "tent",
+      "documents": [
+        "Setup guide"
+      ]
+    },
+    {
+      "id": "footwear",
+      "label": "Footwear",
+      "weight": 1,
+      "description": "Hiking boots and trail shoes.",
+      "attributes": [
+        {
+          "key": "style",
+          "label": "Style",
+          "facet": true,
+          "required": true,
+          "search": 2
+        },
+        {
+          "key": "waterproofing",
+          "label": "Waterproofing",
+          "facet": true,
+          "search": 2
+        },
+        {
+          "key": "size",
+          "label": "Size",
+          "facet": true
+        }
+      ],
+      "icon": "boot",
+      "documents": [
+        "Size guide"
+      ]
+    },
+    {
+      "id": "packs",
+      "label": "Packs",
+      "weight": 1,
+      "description": "Daypacks and backpacking packs.",
+      "attributes": [
+        {
+          "key": "volume",
+          "label": "Volume",
+          "facet": true,
+          "required": true,
+          "search": 1
+        },
+        {
+          "key": "frame",
+          "label": "Frame",
+          "facet": true,
+          "search": 1
+        }
+      ],
+      "icon": "pack",
+      "documents": [
+        "Fit guide"
+      ]
+    }
+  ],
+  "identifierFields": [
+    "sku",
+    "productId"
+  ],
+  "synonyms": [
+    [
+      "waterproof",
+      "gore-tex",
+      "rain-proof"
+    ],
+    [
+      "ultralight",
+      "ul",
+      "lightweight"
+    ]
+  ],
+  "semanticHints": [
+    {
+      "concept": "wet",
+      "terms": [
+        "rain",
+        "wet",
+        "waterproof",
+        "storm",
+        "puddles"
+      ]
+    },
+    {
+      "concept": "light",
+      "terms": [
+        "ultralight",
+        "lightweight",
+        "light",
+        "fast and light",
+        "thru-hike"
+      ]
+    },
+    {
+      "concept": "winter",
+      "terms": [
+        "snow",
+        "winter",
+        "4-season",
+        "cold"
+      ]
+    },
+    {
+      "concept": "footwear",
+      "terms": [
+        "feet",
+        "foot",
+        "boot",
+        "shoe",
+        "trail runner",
+        "hiking boot"
+      ]
+    },
+    {
+      "concept": "shelter",
+      "terms": [
+        "shelter",
+        "tent",
+        "sleep outside",
+        "camp"
+      ]
+    }
+  ],
+  "vectorFilterFields": [
+    "category",
+    "brandGenericDesignation",
+    "manufacturer",
+    "handlingFlags",
+    "status"
+  ],
+  "contentPolicy": {
+    "semanticBlockedTerms": [],
+    "blockedMessage": ""
+  },
+  "roles": {
+    "anonymous": {
+      "label": "Guest shopper",
+      "accountFields": false
+    },
+    "loyalty-member": {
+      "label": "Loyalty member",
+      "accountFields": true
+    }
+  },
+  "personas": [
+    {
+      "id": "public",
+      "label": "Guest shopper",
+      "role": "anonymous",
+      "description": "Anonymous browsing."
+    },
+    {
+      "id": "member",
+      "label": "Alex (Trailhead loyalty member)",
+      "role": "loyalty-member",
+      "accountId": "MEM-2001",
+      "description": "Fictional loyalty member with a home store."
+    }
+  ],
+  "visibility": {
+    "publicProductFields": [
+      "productId",
+      "sku",
+      "name",
+      "title",
+      "category",
+      "brand",
+      "brandGenericDesignation",
+      "manufacturer",
+      "description",
+      "attributes",
+      "handlingFlags",
+      "status",
+      "sources",
+      "updatedAt"
+    ],
+    "restrictedFields": [
+      {
+        "key": "price",
+        "label": "Member price",
+        "format": "currency",
+        "explanation": "Loyalty member price (synthetic)."
+      },
+      {
+        "key": "inventoryStatus",
+        "label": "Pickup at your store",
+        "format": "text",
+        "explanation": "Home-store pickup availability (synthetic)."
+      }
+    ]
+  },
+  "accountData": {
+    "collection": "offers",
+    "sourceSystem": "Loyalty pricing + store inventory (simulated projection)",
+    "synthetic": {
+      "statuses": [
+        {
+          "value": "Ready today",
+          "weight": 60,
+          "bands": [
+            "5+"
+          ]
+        },
+        {
+          "value": "Ships to store",
+          "weight": 40,
+          "bands": [
+            "0"
+          ]
+        }
+      ],
+      "accountPriceFactors": {
+        "MEM-2001": 0.9
+      }
+    },
+    "reorder": {
+      "label": "Recently purchased",
+      "itemsPerAccount": 6
+    }
+  },
+  "discoveryExamples": {
+    "keyword": [
+      "tent",
+      "waterproof boots",
+      "daypack"
+    ],
+    "sku": [
+      "NW-100001"
+    ],
+    "semantic": [
+      {
+        "query": "something to keep my feet dry on rainy hikes",
+        "expect": {
+          "category": "footwear",
+          "anyFlag": [
+            "Waterproof"
+          ]
+        }
+      },
+      {
+        "query": "very light shelter for long-distance hiking",
+        "expect": {
+          "category": "tents",
+          "anyFlag": [
+            "Ultralight"
+          ]
+        }
+      }
+    ]
+  },
+  "upstreamSources": [
+    {
+      "key": "erp",
+      "label": "Merchandising ERP"
+    },
+    {
+      "key": "pim",
+      "label": "PIM content"
+    },
+    {
+      "key": "pricing",
+      "label": "Loyalty pricing"
+    }
+  ],
+  "syntheticDataFile": "synthetic.json",
+  "rag": {
+    "enabled": true,
+    "assistantName": "Gear assistant",
+    "topK": 5,
+    "instructions": [
+      "Never state or estimate prices or stock levels."
+    ],
+    "exampleQuestions": [
+      "Which boots will keep my feet dry on wet trails?",
+      "What is your lightest tent for one person?"
+    ],
+    "hybridWeights": {
+      "vector": 0.6,
+      "keyword": 0.2,
+      "attributes": 0.25
+    }
+  },
+  "search": {
+    "collapseField": "productId"
+  },
+  "ordering": {
+    "enabled": false,
+    "label": "Add to cart",
+    "disabledReason": "Checkout is outside this catalog demo."
+  }
+}

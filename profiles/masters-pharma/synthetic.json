@@ -1,0 +1,1627 @@
+{
+  "lists": {
+    "labelers": [
+      "Corvane Labs",
+      "Bellmont Pharma",
+      "Northpeak Generics",
+      "Halvorsen Pharma",
+      "Quillfield Labs",
+      "Raventhorne Pharma",
+      "Marrowgate Labs",
+      "Tessaline Pharma",
+      "Kestrel Ridge Labs",
+      "Lindqvist Pharma",
+      "Pemberly Labs",
+      "Orchard Vale Pharma",
+      "Calloway Generics",
+      "Duskmere Labs",
+      "Ferngrove Pharma",
+      "Ironleaf Labs",
+      "Juniper Row Pharma",
+      "Larkspur Generics",
+      "Meridell Labs",
+      "Nettlebrook Pharma",
+      "Pinemoor Labs",
+      "Ashcombe Generics",
+      "Wrenfield Pharma",
+      "Brackenhurst Labs",
+      "Selbourne Pharma"
+    ],
+    "supplyMakers": [
+      "Corvane Medical",
+      "Bellmont Supply",
+      "Northpeak Medical",
+      "Halvorsen Supply",
+      "Quillfield Medical",
+      "Raventhorne Supply",
+      "Marrowgate Medical",
+      "Tessaline Supply",
+      "Kestrel Ridge Medical",
+      "Lindqvist Supply",
+      "Pemberly Medical",
+      "Orchard Vale Supply",
+      "Calloway Medical",
+      "Duskmere Supply",
+      "Ferngrove Medical",
+      "Ironleaf Supply",
+      "Juniper Row Medical",
+      "Larkspur Supply",
+      "Meridell Medical",
+      "Nettlebrook Supply",
+      "Pinemoor Medical",
+      "Ashcombe Supply",
+      "Wrenfield Medical",
+      "Brackenhurst Supply",
+      "Selbourne Medical"
+    ]
+  },
+  "pools": {
+    "oralSolidPackaging": [
+      {
+        "attributes": {
+          "packageType": "Bottle",
+          "packageDescription": "HDPE bottle, 30 count",
+          "packCount": 30
+        },
+        "_priceFactor": 0.3
+      },
+      {
+        "attributes": {
+          "packageType": "Bottle",
+          "packageDescription": "HDPE bottle, 90 count",
+          "packCount": 90
+        },
+        "_priceFactor": 0.85
+      },
+      {
+        "attributes": {
+          "packageType": "Bottle",
+          "packageDescription": "HDPE bulk bottle, 500 count",
+          "packCount": 500
+        },
+        "handlingFlags": [
+          "Bulk pack"
+        ],
+        "_priceFactor": 4.2
+      },
+      {
+        "attributes": {
+          "packageType": "Bottle",
+          "packageDescription": "HDPE bulk bottle, 1000 count",
+          "packCount": 1000
+        },
+        "handlingFlags": [
+          "Bulk pack"
+        ],
+        "_priceFactor": 8
+      },
+      {
+        "attributes": {
+          "packageType": "Unit-dose blister",
+          "packageDescription": "10 x 10 unit-dose blister cards, individually sealed",
+          "packCount": 100
+        },
+        "handlingFlags": [
+          "Unit dose"
+        ],
+        "_priceFactor": 1.3
+      },
+      {
+        "attributes": {
+          "packageType": "Unit-dose blister",
+          "packageDescription": "3 x 10 unit-dose blister cards, individually sealed",
+          "packCount": 30
+        },
+        "handlingFlags": [
+          "Unit dose"
+        ],
+        "_priceFactor": 0.45
+      },
+      {
+        "attributes": {
+          "packageType": "Unit-dose pouch",
+          "packageDescription": "Individually sealed unit-dose pouches, 100 count",
+          "packCount": 100
+        },
+        "handlingFlags": [
+          "Unit dose"
+        ],
+        "_priceFactor": 1.35
+      },
+      {
+        "attributes": {
+          "packageType": "Blister card",
+          "packageDescription": "Calendar blister card, 28 count",
+          "packCount": 28
+        },
+        "_priceFactor": 0.35
+      }
+    ],
+    "retailPackaging": [
+      {
+        "attributes": {
+          "packageType": "Bottle",
+          "packageDescription": "Retail bottle, 24 count",
+          "packCount": 24
+        },
+        "_priceFactor": 0.4
+      },
+      {
+        "attributes": {
+          "packageType": "Bottle",
+          "packageDescription": "Retail bottle, 100 count",
+          "packCount": 100
+        },
+        "_priceFactor": 1
+      },
+      {
+        "attributes": {
+          "packageType": "Bottle",
+          "packageDescription": "Value bottle, 500 count",
+          "packCount": 500
+        },
+        "handlingFlags": [
+          "Bulk pack"
+        ],
+        "_priceFactor": 3.8
+      },
+      {
+        "attributes": {
+          "packageType": "Blister card",
+          "packageDescription": "Retail blister card, 12 count",
+          "packCount": 12
+        },
+        "_priceFactor": 0.3
+      },
+      {
+        "attributes": {
+          "packageType": "Unit-dose blister",
+          "packageDescription": "Unit-dose blister cards, 100 count, individually sealed",
+          "packCount": 100
+        },
+        "handlingFlags": [
+          "Unit dose"
+        ],
+        "_priceFactor": 1.25
+      },
+      {
+        "attributes": {
+          "packageType": "Shelf carton",
+          "packageDescription": "Shelf-ready carton of 6 retail units",
+          "packCount": 6
+        },
+        "_priceFactor": 2.2
+      }
+    ],
+    "labelers": {
+      "fromList": "labelers",
+      "field": "manufacturer"
+    },
+    "supplyMakers": {
+      "fromList": "supplyMakers",
+      "field": "manufacturer"
+    }
+  },
+  "categories": {
+    "generic-drugs": {
+      "nameTemplate": "{activeIngredient} {attributes.dosageForm} {attributes.strength} — {attributes.packageDescription}",
+      "descriptionTemplate": "Generic {activeIngredient} {attributes.strength} {attributes.dosageForm} supplied as {attributes.packageDescription} by {manufacturer} (fictional labeler).",
+      "defaults": {
+        "brand": "Generic",
+        "brandGenericDesignation": "Generic"
+      },
+      "poolOrder": [
+        "strength",
+        "packaging",
+        "labeler"
+      ],
+      "pools": {
+        "packaging": "oralSolidPackaging",
+        "labeler": "labelers"
+      },
+      "families": [
+        {
+          "activeIngredient": "Atorvastatin calcium",
+          "attributes": {
+            "dosageForm": "Tablet"
+          },
+          "_basePrice": 6,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "10 mg",
+                "20 mg",
+                "40 mg"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Lisinopril",
+          "attributes": {
+            "dosageForm": "Tablet"
+          },
+          "_basePrice": 4,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "5 mg",
+                "10 mg",
+                "20 mg"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Metformin hydrochloride",
+          "attributes": {
+            "dosageForm": "Tablet"
+          },
+          "_basePrice": 5,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "500 mg",
+                "850 mg",
+                "1000 mg"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Amoxicillin",
+          "attributes": {
+            "dosageForm": "Capsule"
+          },
+          "_basePrice": 7,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "250 mg",
+                "500 mg",
+                "875 mg"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Omeprazole",
+          "attributes": {
+            "dosageForm": "Delayed-release capsule"
+          },
+          "_basePrice": 8,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "10 mg",
+                "20 mg",
+                "40 mg"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Sertraline hydrochloride",
+          "attributes": {
+            "dosageForm": "Tablet"
+          },
+          "_basePrice": 6,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "25 mg",
+                "50 mg",
+                "100 mg"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Levothyroxine sodium",
+          "attributes": {
+            "dosageForm": "Tablet"
+          },
+          "_basePrice": 9,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "25 mcg",
+                "50 mcg",
+                "100 mcg"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Amlodipine besylate",
+          "attributes": {
+            "dosageForm": "Tablet"
+          },
+          "_basePrice": 4,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "2.5 mg",
+                "5 mg",
+                "10 mg"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Gabapentin",
+          "attributes": {
+            "dosageForm": "Capsule"
+          },
+          "_basePrice": 7,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "100 mg",
+                "300 mg",
+                "400 mg"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Losartan potassium",
+          "attributes": {
+            "dosageForm": "Tablet"
+          },
+          "_basePrice": 5,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "25 mg",
+                "50 mg",
+                "100 mg"
+              ]
+            }
+          }
+        }
+      ],
+      "titleTemplate": "{activeIngredient} {attributes.strength} {attributes.dosageForm}"
+    },
+    "branded-drugs": {
+      "nameTemplate": "{brand} ({activeIngredient}) {attributes.dosageForm} {attributes.strength} — {attributes.packageDescription}",
+      "descriptionTemplate": "{brand} brand {activeIngredient} {attributes.strength} {attributes.dosageForm}, {attributes.packageDescription}. Fictional brand from {manufacturer}.",
+      "defaults": {
+        "brandGenericDesignation": "Brand"
+      },
+      "poolOrder": [
+        "strength",
+        "packaging"
+      ],
+      "pools": {
+        "packaging": "oralSolidPackaging"
+      },
+      "families": [
+        {
+          "brand": "Lipravex",
+          "activeIngredient": "Atorvastatin calcium",
+          "manufacturer": "Halvorsen Pharma",
+          "attributes": {
+            "dosageForm": "Tablet"
+          },
+          "_basePrice": 120,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "10 mg",
+                "20 mg",
+                "40 mg"
+              ]
+            }
+          }
+        },
+        {
+          "brand": "Cardiquell",
+          "activeIngredient": "Amlodipine besylate",
+          "manufacturer": "Tessaline Pharma",
+          "attributes": {
+            "dosageForm": "Tablet"
+          },
+          "_basePrice": 95,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "2.5 mg",
+                "5 mg",
+                "10 mg"
+              ]
+            }
+          }
+        },
+        {
+          "brand": "Glucanor",
+          "activeIngredient": "Metformin hydrochloride",
+          "manufacturer": "Lindqvist Pharma",
+          "attributes": {
+            "dosageForm": "Extended-release tablet"
+          },
+          "_basePrice": 140,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "500 mg",
+                "750 mg",
+                "1000 mg"
+              ]
+            }
+          }
+        },
+        {
+          "brand": "Gastrelle",
+          "activeIngredient": "Omeprazole",
+          "manufacturer": "Orchard Vale Pharma",
+          "attributes": {
+            "dosageForm": "Delayed-release capsule"
+          },
+          "_basePrice": 160,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "10 mg",
+                "20 mg",
+                "40 mg"
+              ]
+            }
+          }
+        },
+        {
+          "brand": "Thyrovance",
+          "activeIngredient": "Levothyroxine sodium",
+          "manufacturer": "Meridell Labs",
+          "attributes": {
+            "dosageForm": "Tablet"
+          },
+          "_basePrice": 80,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "25 mcg",
+                "50 mcg",
+                "100 mcg"
+              ]
+            }
+          }
+        },
+        {
+          "brand": "Serenvia",
+          "activeIngredient": "Sertraline hydrochloride",
+          "manufacturer": "Raventhorne Pharma",
+          "attributes": {
+            "dosageForm": "Tablet"
+          },
+          "_basePrice": 150,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "25 mg",
+                "50 mg",
+                "100 mg"
+              ]
+            }
+          }
+        },
+        {
+          "brand": "Neurolith",
+          "activeIngredient": "Gabapentin",
+          "manufacturer": "Pinemoor Labs",
+          "attributes": {
+            "dosageForm": "Capsule"
+          },
+          "_basePrice": 110,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "100 mg",
+                "300 mg",
+                "400 mg"
+              ]
+            }
+          }
+        },
+        {
+          "brand": "Vasolarin",
+          "activeIngredient": "Losartan potassium",
+          "manufacturer": "Wrenfield Pharma",
+          "attributes": {
+            "dosageForm": "Tablet"
+          },
+          "_basePrice": 100,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "25 mg",
+                "50 mg",
+                "100 mg"
+              ]
+            }
+          }
+        }
+      ],
+      "titleTemplate": "{brand} ({activeIngredient}) {attributes.strength} {attributes.dosageForm}"
+    },
+    "otc": {
+      "nameTemplate": "{brand} {activeIngredient} {attributes.dosageForm} {attributes.strength} — {attributes.packageDescription}",
+      "descriptionTemplate": "Over-the-counter {activeIngredient} {attributes.strength} {attributes.dosageForm} from {manufacturer} (fictional store-brand supplier), {attributes.packageDescription}.",
+      "defaults": {
+        "brandGenericDesignation": "Store brand",
+        "brand": "Masters Select"
+      },
+      "poolOrder": [
+        "strength",
+        "packaging",
+        "labeler"
+      ],
+      "pools": {
+        "packaging": "retailPackaging",
+        "labeler": "labelers"
+      },
+      "families": [
+        {
+          "activeIngredient": "Ibuprofen",
+          "attributes": {
+            "dosageForm": "Tablet"
+          },
+          "_basePrice": 3,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "200 mg",
+                "200 mg coated"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Acetaminophen",
+          "attributes": {
+            "dosageForm": "Caplet"
+          },
+          "_basePrice": 3,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "325 mg",
+                "500 mg"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Loratadine",
+          "attributes": {
+            "dosageForm": "Tablet"
+          },
+          "_basePrice": 4,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "10 mg",
+                "5 mg chewable"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Cetirizine hydrochloride",
+          "attributes": {
+            "dosageForm": "Tablet"
+          },
+          "_basePrice": 4,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "5 mg",
+                "10 mg"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Famotidine",
+          "attributes": {
+            "dosageForm": "Tablet"
+          },
+          "_basePrice": 4,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "10 mg",
+                "20 mg"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Docusate sodium",
+          "attributes": {
+            "dosageForm": "Softgel"
+          },
+          "_basePrice": 3,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "100 mg",
+                "250 mg"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Aspirin",
+          "attributes": {
+            "dosageForm": "Enteric-coated tablet"
+          },
+          "_basePrice": 2,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "81 mg",
+                "325 mg"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Cholecalciferol (vitamin D3)",
+          "attributes": {
+            "dosageForm": "Softgel"
+          },
+          "_basePrice": 3,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "1000 IU",
+                "2000 IU"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Calcium carbonate",
+          "attributes": {
+            "dosageForm": "Chewable tablet"
+          },
+          "_basePrice": 2,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "500 mg",
+                "750 mg"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Diphenhydramine hydrochloride",
+          "attributes": {
+            "dosageForm": "Capsule"
+          },
+          "_basePrice": 3,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "25 mg",
+                "50 mg"
+              ]
+            }
+          }
+        }
+      ],
+      "titleTemplate": "{brand} {activeIngredient} {attributes.strength} {attributes.dosageForm}"
+    },
+    "vaccines": {
+      "nameTemplate": "{brand} {activeIngredient} — {attributes.presentation}, {attributes.packageDescription}",
+      "descriptionTemplate": "{brand} {activeIngredient} supplied as {attributes.presentation} ({attributes.packageDescription}). Store at {attributes.storageTemperature}; cold-chain shipment. Fictional product from {manufacturer}.",
+      "defaults": {
+        "brandGenericDesignation": "Brand",
+        "attributes": {
+          "dosageForm": "Suspension for injection",
+          "storageTemperature": "2–8 °C refrigerated"
+        },
+        "handlingFlags": [
+          "Cold chain",
+          "Do not freeze"
+        ]
+      },
+      "poolOrder": [
+        "presentation",
+        "pack"
+      ],
+      "pools": {
+        "presentation": [
+          {
+            "attributes": {
+              "presentation": "Single-dose vial"
+            }
+          },
+          {
+            "attributes": {
+              "presentation": "Prefilled syringe"
+            },
+            "handlingFlags": [
+              "Prefilled"
+            ],
+            "_priceFactor": 1.15
+          },
+          {
+            "attributes": {
+              "presentation": "Multi-dose vial"
+            },
+            "_priceFactor": 0.9
+          }
+        ],
+        "pack": [
+          {
+            "attributes": {
+              "packageDescription": "Carton of 1 unit",
+              "dosesPerPackage": 1
+            }
+          },
+          {
+            "attributes": {
+              "packageDescription": "Carton of 5 units",
+              "dosesPerPackage": 5
+            },
+            "_priceFactor": 4.8
+          },
+          {
+            "attributes": {
+              "packageDescription": "Carton of 10 units",
+              "dosesPerPackage": 10
+            },
+            "_priceFactor": 9.5
+          }
+        ]
+      },
+      "families": [
+        {
+          "brand": "Fluvantra",
+          "activeIngredient": "Influenza vaccine, quadrivalent",
+          "manufacturer": "Kestrel Ridge Labs",
+          "_basePrice": 18
+        },
+        {
+          "brand": "Pneumashield",
+          "activeIngredient": "Pneumococcal conjugate vaccine",
+          "manufacturer": "Selbourne Pharma",
+          "_basePrice": 160
+        },
+        {
+          "brand": "Zostrelle",
+          "activeIngredient": "Zoster vaccine, recombinant",
+          "manufacturer": "Ferngrove Pharma",
+          "_basePrice": 150
+        },
+        {
+          "brand": "Hepavant B",
+          "activeIngredient": "Hepatitis B vaccine, recombinant",
+          "manufacturer": "Calloway Generics",
+          "_basePrice": 55
+        },
+        {
+          "brand": "Tdavia",
+          "activeIngredient": "Tdap vaccine",
+          "manufacturer": "Nettlebrook Pharma",
+          "_basePrice": 40
+        },
+        {
+          "brand": "Covantis",
+          "activeIngredient": "COVID-19 vaccine (fictional product)",
+          "manufacturer": "Juniper Row Pharma",
+          "_basePrice": 90
+        }
+      ],
+      "titleTemplate": "{brand} {activeIngredient} — {attributes.presentation}"
+    },
+    "specialty-drugs": {
+      "nameTemplate": "{brand} ({activeIngredient}) {attributes.strength} — {attributes.presentation}, {attributes.packageDescription}",
+      "descriptionTemplate": "{brand} {activeIngredient} {attributes.strength} {attributes.dosageForm} as {attributes.presentation}. Storage: {attributes.storageTemperature}. Distribution: {attributes.distribution}. Fictional specialty product from {manufacturer}.",
+      "defaults": {
+        "brandGenericDesignation": "Brand"
+      },
+      "poolOrder": [
+        "presentation",
+        "pack"
+      ],
+      "pools": {
+        "pack": [
+          {
+            "attributes": {
+              "packageDescription": "Carton of 1"
+            }
+          },
+          {
+            "attributes": {
+              "packageDescription": "Carton of 2"
+            },
+            "_priceFactor": 1.95
+          },
+          {
+            "attributes": {
+              "packageDescription": "Carton of 4"
+            },
+            "_priceFactor": 3.85
+          }
+        ]
+      },
+      "families": [
+        {
+          "brand": "Zentrova",
+          "activeIngredient": "zentrolimab (fictional)",
+          "manufacturer": "Ashcombe Generics",
+          "attributes": {
+            "dosageForm": "Solution for injection",
+            "strength": "40 mg/0.8 mL",
+            "storageTemperature": "2–8 °C refrigerated",
+            "distribution": "Limited distribution"
+          },
+          "handlingFlags": [
+            "Cold chain",
+            "Do not freeze",
+            "Limited distribution"
+          ],
+          "_basePrice": 2400,
+          "pools": {
+            "presentation": [
+              {
+                "attributes": {
+                  "presentation": "Prefilled pen"
+                },
+                "handlingFlags": [
+                  "Prefilled"
+                ]
+              },
+              {
+                "attributes": {
+                  "presentation": "Prefilled syringe"
+                },
+                "handlingFlags": [
+                  "Prefilled"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "brand": "Oncavex",
+          "activeIngredient": "oncaplatin (fictional)",
+          "manufacturer": "Duskmere Labs",
+          "attributes": {
+            "dosageForm": "Concentrate for infusion",
+            "strength": "100 mg/10 mL",
+            "storageTemperature": "20–25 °C, protect from light",
+            "distribution": "Specialty distribution"
+          },
+          "handlingFlags": [
+            "Hazardous drug",
+            "Light sensitive"
+          ],
+          "_basePrice": 900,
+          "pools": {
+            "presentation": [
+              {
+                "attributes": {
+                  "presentation": "Single-dose vial"
+                }
+              },
+              {
+                "attributes": {
+                  "presentation": "Multi-dose vial"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "brand": "Hemora",
+          "activeIngredient": "factorase alfa (fictional)",
+          "manufacturer": "Brackenhurst Labs",
+          "attributes": {
+            "dosageForm": "Lyophilized powder for injection",
+            "strength": "1000 IU",
+            "storageTemperature": "2–8 °C refrigerated",
+            "distribution": "Limited distribution"
+          },
+          "handlingFlags": [
+            "Cold chain",
+            "Limited distribution"
+          ],
+          "_basePrice": 1800,
+          "pools": {
+            "presentation": [
+              {
+                "attributes": {
+                  "presentation": "Single-dose vial with diluent kit"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "brand": "Dermacrest",
+          "activeIngredient": "dermalizumab (fictional)",
+          "manufacturer": "Quillfield Labs",
+          "attributes": {
+            "dosageForm": "Solution for injection",
+            "strength": "300 mg/2 mL",
+            "storageTemperature": "2–8 °C refrigerated",
+            "distribution": "Specialty distribution"
+          },
+          "handlingFlags": [
+            "Cold chain",
+            "Do not freeze"
+          ],
+          "_basePrice": 3100,
+          "pools": {
+            "presentation": [
+              {
+                "attributes": {
+                  "presentation": "Prefilled syringe"
+                },
+                "handlingFlags": [
+                  "Prefilled"
+                ]
+              },
+              {
+                "attributes": {
+                  "presentation": "Auto-injector"
+                },
+                "handlingFlags": [
+                  "Prefilled"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "brand": "Pulmetra",
+          "activeIngredient": "pulmotide (fictional)",
+          "manufacturer": "Bellmont Pharma",
+          "attributes": {
+            "dosageForm": "Inhalation solution",
+            "strength": "75 mg/mL",
+            "storageTemperature": "2–8 °C refrigerated",
+            "distribution": "Limited distribution"
+          },
+          "handlingFlags": [
+            "Cold chain",
+            "Limited distribution"
+          ],
+          "_basePrice": 1500,
+          "pools": {
+            "presentation": [
+              {
+                "attributes": {
+                  "presentation": "Single-use ampule"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "brand": "Nephrocel",
+          "activeIngredient": "renapoetin (fictional)",
+          "manufacturer": "Larkspur Generics",
+          "attributes": {
+            "dosageForm": "Solution for injection",
+            "strength": "10,000 units/mL",
+            "storageTemperature": "2–8 °C refrigerated",
+            "distribution": "Specialty distribution"
+          },
+          "handlingFlags": [
+            "Cold chain",
+            "Do not shake"
+          ],
+          "_basePrice": 700,
+          "pools": {
+            "presentation": [
+              {
+                "attributes": {
+                  "presentation": "Single-dose vial"
+                }
+              },
+              {
+                "attributes": {
+                  "presentation": "Prefilled syringe"
+                },
+                "handlingFlags": [
+                  "Prefilled"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "titleTemplate": "{brand} ({activeIngredient}) {attributes.strength} — {attributes.presentation}"
+    },
+    "topicals": {
+      "nameTemplate": "{activeIngredient} {attributes.dosageForm} {attributes.strength} — {attributes.netContents}",
+      "descriptionTemplate": "{activeIngredient} {attributes.strength} topical {attributes.dosageForm} in a {attributes.netContents} ({attributes.packageType}) from {manufacturer} (fictional labeler).",
+      "defaults": {
+        "brand": "Generic",
+        "brandGenericDesignation": "Generic"
+      },
+      "poolOrder": [
+        "strength",
+        "size",
+        "labeler"
+      ],
+      "pools": {
+        "size": [
+          {
+            "attributes": {
+              "netContents": "15 g tube",
+              "packageType": "Tube",
+              "packageDescription": "Aluminum tube, 15 g"
+            },
+            "_priceFactor": 0.5
+          },
+          {
+            "attributes": {
+              "netContents": "30 g tube",
+              "packageType": "Tube",
+              "packageDescription": "Aluminum tube, 30 g"
+            }
+          },
+          {
+            "attributes": {
+              "netContents": "60 g tube",
+              "packageType": "Tube",
+              "packageDescription": "Aluminum tube, 60 g"
+            },
+            "_priceFactor": 1.8
+          },
+          {
+            "attributes": {
+              "netContents": "454 g jar",
+              "packageType": "Jar",
+              "packageDescription": "Large dispensing jar, 454 g (1 lb)"
+            },
+            "handlingFlags": [
+              "Bulk pack"
+            ],
+            "_priceFactor": 9
+          },
+          {
+            "attributes": {
+              "netContents": "1 g unit-dose packet",
+              "packageType": "Unit-dose packet",
+              "packageDescription": "Box of 144 individually sealed 1 g unit-dose packets"
+            },
+            "handlingFlags": [
+              "Unit dose"
+            ],
+            "_priceFactor": 3
+          }
+        ],
+        "labeler": "labelers"
+      },
+      "families": [
+        {
+          "activeIngredient": "Hydrocortisone",
+          "attributes": {
+            "dosageForm": "Cream"
+          },
+          "_basePrice": 3,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "0.5%",
+                "1%"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Hydrocortisone",
+          "attributes": {
+            "dosageForm": "Ointment"
+          },
+          "_basePrice": 3,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "1%",
+                "2.5%"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Triamcinolone acetonide",
+          "attributes": {
+            "dosageForm": "Cream"
+          },
+          "_basePrice": 4,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "0.025%",
+                "0.1%"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Triamcinolone acetonide",
+          "attributes": {
+            "dosageForm": "Ointment"
+          },
+          "_basePrice": 4,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "0.1%",
+                "0.5%"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Mupirocin",
+          "attributes": {
+            "dosageForm": "Ointment"
+          },
+          "_basePrice": 6,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "2%"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Clotrimazole",
+          "attributes": {
+            "dosageForm": "Cream"
+          },
+          "_basePrice": 3,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "1%"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Lidocaine",
+          "attributes": {
+            "dosageForm": "Gel"
+          },
+          "_basePrice": 5,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "2%",
+                "4%"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Diclofenac sodium",
+          "attributes": {
+            "dosageForm": "Gel"
+          },
+          "_basePrice": 6,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "1%",
+                "3%"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "White petrolatum",
+          "attributes": {
+            "dosageForm": "Ointment"
+          },
+          "_basePrice": 2,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "100%"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Zinc oxide",
+          "attributes": {
+            "dosageForm": "Paste"
+          },
+          "_basePrice": 2,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "20%",
+                "40%"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Bacitracin zinc",
+          "attributes": {
+            "dosageForm": "Ointment"
+          },
+          "_basePrice": 3,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "500 units/g"
+              ]
+            }
+          }
+        },
+        {
+          "activeIngredient": "Ketoconazole",
+          "attributes": {
+            "dosageForm": "Cream"
+          },
+          "_basePrice": 5,
+          "pools": {
+            "strength": {
+              "field": "attributes.strength",
+              "values": [
+                "2%"
+              ]
+            }
+          }
+        }
+      ],
+      "titleTemplate": "{activeIngredient} {attributes.strength} {attributes.dosageForm}"
+    },
+    "ancillary-supplies": {
+      "nameTemplate": "{_line} {attributes.size} — {attributes.packSize}",
+      "descriptionTemplate": "{_line} — {attributes.supplyType} ({attributes.size}), {attributes.material}. {attributes.packageDescription}. Pharmacy supply from {manufacturer} (fictional).",
+      "defaults": {
+        "brandGenericDesignation": "Supply",
+        "brand": "Unbranded supply"
+      },
+      "poolOrder": [
+        "size",
+        "pack",
+        "maker"
+      ],
+      "pools": {
+        "pack": [
+          {
+            "attributes": {
+              "packSize": "Box of 100",
+              "packageDescription": "Box of 100"
+            }
+          },
+          {
+            "attributes": {
+              "packSize": "Case of 500",
+              "packageDescription": "Case of 5 boxes of 100"
+            },
+            "handlingFlags": [
+              "Bulk pack"
+            ],
+            "_priceFactor": 4.7
+          },
+          {
+            "attributes": {
+              "packSize": "Pack of 25",
+              "packageDescription": "Resealable pack of 25"
+            },
+            "_priceFactor": 0.3
+          },
+          {
+            "attributes": {
+              "packSize": "Case of 1000",
+              "packageDescription": "Case of 10 boxes of 100"
+            },
+            "handlingFlags": [
+              "Bulk pack"
+            ],
+            "_priceFactor": 9
+          }
+        ],
+        "maker": "supplyMakers"
+      },
+      "families": [
+        {
+          "_line": "Insulin syringe",
+          "attributes": {
+            "supplyType": "Syringe",
+            "material": "Polypropylene barrel, fixed needle"
+          },
+          "handlingFlags": [
+            "Sterile",
+            "Latex-free"
+          ],
+          "_basePrice": 14,
+          "pools": {
+            "size": {
+              "field": "attributes.size",
+              "values": [
+                "0.3 mL 31G x 6 mm",
+                "0.5 mL 30G x 8 mm",
+                "1 mL 29G x 12.7 mm"
+              ]
+            }
+          }
+        },
+        {
+          "_line": "Luer-lock syringe",
+          "attributes": {
+            "supplyType": "Syringe",
+            "material": "Polypropylene, no needle"
+          },
+          "handlingFlags": [
+            "Sterile",
+            "Latex-free"
+          ],
+          "_basePrice": 11,
+          "pools": {
+            "size": {
+              "field": "attributes.size",
+              "values": [
+                "3 mL",
+                "5 mL",
+                "10 mL"
+              ]
+            }
+          }
+        },
+        {
+          "_line": "Oral dispensing syringe",
+          "attributes": {
+            "supplyType": "Oral syringe",
+            "material": "Amber polypropylene"
+          },
+          "handlingFlags": [
+            "Latex-free",
+            "Light sensitive"
+          ],
+          "_basePrice": 9,
+          "pools": {
+            "size": {
+              "field": "attributes.size",
+              "values": [
+                "1 mL",
+                "5 mL",
+                "10 mL"
+              ]
+            }
+          }
+        },
+        {
+          "_line": "Hypodermic needle",
+          "attributes": {
+            "supplyType": "Needle",
+            "material": "Stainless steel, safety shield"
+          },
+          "handlingFlags": [
+            "Sterile"
+          ],
+          "_basePrice": 8,
+          "pools": {
+            "size": {
+              "field": "attributes.size",
+              "values": [
+                "25G x 1 in",
+                "23G x 1 in",
+                "21G x 1.5 in"
+              ]
+            }
+          }
+        },
+        {
+          "_line": "Unit-dose blister card",
+          "attributes": {
+            "supplyType": "Unit-dose packaging",
+            "material": "PVC blister with heat-seal backing"
+          },
+          "handlingFlags": [
+            "Unit dose"
+          ],
+          "_basePrice": 22,
+          "pools": {
+            "size": {
+              "field": "attributes.size",
+              "values": [
+                "30-cavity",
+                "31-cavity",
+                "10-cavity"
+              ]
+            }
+          }
+        },
+        {
+          "_line": "Unit-dose pouch roll",
+          "attributes": {
+            "supplyType": "Unit-dose packaging",
+            "material": "Foil-laminate heat-seal pouch"
+          },
+          "handlingFlags": [
+            "Unit dose"
+          ],
+          "_basePrice": 35,
+          "pools": {
+            "size": {
+              "field": "attributes.size",
+              "values": [
+                "2 x 3 in",
+                "3 x 4 in",
+                "4 x 6 in"
+              ]
+            }
+          }
+        },
+        {
+          "_line": "Unit-dose oral liquid cup",
+          "attributes": {
+            "supplyType": "Unit-dose packaging",
+            "material": "Polypropylene cup with peelable lid"
+          },
+          "handlingFlags": [
+            "Unit dose"
+          ],
+          "_basePrice": 18,
+          "pools": {
+            "size": {
+              "field": "attributes.size",
+              "values": [
+                "15 mL",
+                "30 mL",
+                "5 mL"
+              ]
+            }
+          }
+        },
+        {
+          "_line": "Amber prescription vial",
+          "attributes": {
+            "supplyType": "Prescription vial",
+            "material": "Amber polypropylene, child-resistant cap"
+          },
+          "handlingFlags": [
+            "Light sensitive"
+          ],
+          "_basePrice": 12,
+          "pools": {
+            "size": {
+              "field": "attributes.size",
+              "values": [
+                "13 dram",
+                "20 dram",
+                "40 dram"
+              ]
+            }
+          }
+        },
+        {
+          "_line": "Pharmacy label roll",
+          "attributes": {
+            "supplyType": "Label",
+            "material": "Thermal paper, permanent adhesive"
+          },
+          "_basePrice": 16,
+          "pools": {
+            "size": {
+              "field": "attributes.size",
+              "values": [
+                "1 x 2.5 in",
+                "2 x 3 in",
+                "3 x 4 in"
+              ]
+            }
+          }
+        },
+        {
+          "_line": "Sharps container",
+          "attributes": {
+            "supplyType": "Sharps container",
+            "material": "Puncture-resistant polypropylene"
+          },
+          "_basePrice": 30,
+          "pools": {
+            "size": {
+              "field": "attributes.size",
+              "values": [
+                "1 quart",
+                "1 gallon",
+                "2 gallon"
+              ]
+            }
+          }
+        },
+        {
+          "_line": "Alcohol prep pad",
+          "attributes": {
+            "supplyType": "Prep pad",
+            "material": "70% isopropyl alcohol, non-woven"
+          },
+          "handlingFlags": [
+            "Sterile"
+          ],
+          "_basePrice": 4,
+          "pools": {
+            "size": {
+              "field": "attributes.size",
+              "values": [
+                "Medium",
+                "Large",
+                "Swabstick"
+              ]
+            }
+          }
+        },
+        {
+          "_line": "Insulated cold-chain shipper",
+          "attributes": {
+            "supplyType": "Cold-chain packaging",
+            "material": "EPS foam cooler with gel packs"
+          },
+          "handlingFlags": [
+            "Cold chain"
+          ],
+          "_basePrice": 60,
+          "pools": {
+            "size": {
+              "field": "attributes.size",
+              "values": [
+                "24-hour",
+                "48-hour",
+                "72-hour"
+              ]
+            }
+          }
+        }
+      ],
+      "titleTemplate": "{_line} {attributes.size}"
+    }
+  }
+}

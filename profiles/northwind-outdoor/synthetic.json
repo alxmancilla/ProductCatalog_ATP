@@ -1,0 +1,177 @@
+{
+  "lists": {
+    "makers": [
+      "Fernwood Gear",
+      "Granite Hollow",
+      "Bluebird Works",
+      "Talus Outfitters",
+      "Cedarline"
+    ]
+  },
+  "pools": {
+    "makers": {
+      "fromList": "makers",
+      "field": "manufacturer"
+    }
+  },
+  "categories": {
+    "tents": {
+      "nameTemplate": "{brand} {_line} {attributes.capacity} Tent",
+      "descriptionTemplate": "{_line} {attributes.season} tent for {attributes.capacity}, trail weight {attributes.trailWeight}. Made by {manufacturer}.",
+      "defaults": {
+        "brandGenericDesignation": "Core"
+      },
+      "poolOrder": [
+        "capacity",
+        "maker"
+      ],
+      "pools": {
+        "capacity": {
+          "field": "attributes.capacity",
+          "values": [
+            "1-person",
+            "2-person",
+            "3-person",
+            "4-person"
+          ]
+        },
+        "maker": "makers"
+      },
+      "families": [
+        {
+          "brand": "Northwind",
+          "_line": "Featherline UL",
+          "attributes": {
+            "season": "3-season",
+            "trailWeight": "1.1 kg"
+          },
+          "handlingFlags": [
+            "Ultralight"
+          ],
+          "_basePrice": 380
+        },
+        {
+          "brand": "Northwind",
+          "_line": "Basecamp",
+          "attributes": {
+            "season": "3-season",
+            "trailWeight": "3.4 kg"
+          },
+          "_basePrice": 220
+        },
+        {
+          "brand": "Northwind",
+          "_line": "Ridgeguard",
+          "attributes": {
+            "season": "4-season",
+            "trailWeight": "2.9 kg"
+          },
+          "handlingFlags": [
+            "Waterproof"
+          ],
+          "_basePrice": 520
+        }
+      ],
+      "titleTemplate": "{brand} {_line} {attributes.capacity} Tent"
+    },
+    "footwear": {
+      "nameTemplate": "{brand} {_line} {attributes.style} — size {attributes.size}",
+      "descriptionTemplate": "{_line} {attributes.style}, {attributes.waterproofing}. Made by {manufacturer}.",
+      "defaults": {
+        "brandGenericDesignation": "Core"
+      },
+      "poolOrder": [
+        "size",
+        "maker"
+      ],
+      "pools": {
+        "size": {
+          "field": "attributes.size",
+          "values": [
+            "8",
+            "9",
+            "10",
+            "11"
+          ]
+        },
+        "maker": "makers"
+      },
+      "families": [
+        {
+          "brand": "Northwind",
+          "_line": "Stormtrack",
+          "attributes": {
+            "style": "Mid hiking boot",
+            "waterproofing": "Waterproof membrane"
+          },
+          "handlingFlags": [
+            "Waterproof"
+          ],
+          "_basePrice": 160
+        },
+        {
+          "brand": "Northwind",
+          "_line": "Quickstep",
+          "attributes": {
+            "style": "Trail runner",
+            "waterproofing": "Breathable mesh, not waterproof"
+          },
+          "handlingFlags": [
+            "Ultralight"
+          ],
+          "_basePrice": 120
+        }
+      ],
+      "titleTemplate": "{brand} {_line} {attributes.style}"
+    },
+    "packs": {
+      "nameTemplate": "{brand} {_line} {attributes.volume} Pack",
+      "descriptionTemplate": "{_line} pack, {attributes.volume}, {attributes.frame}. Made by {manufacturer}.",
+      "defaults": {
+        "brandGenericDesignation": "Core"
+      },
+      "poolOrder": [
+        "volume",
+        "maker"
+      ],
+      "pools": {
+        "volume": {
+          "field": "attributes.volume",
+          "values": [
+            "20 L",
+            "35 L",
+            "50 L",
+            "65 L"
+          ]
+        },
+        "maker": "makers"
+      },
+      "families": [
+        {
+          "brand": "Northwind",
+          "_line": "Daytripper",
+          "attributes": {
+            "frame": "Frameless"
+          },
+          "handlingFlags": [
+            "Ultralight"
+          ],
+          "_basePrice": 90
+        },
+        {
+          "brand": "Northwind",
+          "_line": "Long Haul",
+          "attributes": {
+            "frame": "Internal frame"
+          },
+          "handlingFlags": [
+            "Rain cover included",
+            "Waterproof"
+          ],
+          "_basePrice": 240
+        }
+      ],
+      "titleTemplate": "{brand} {_line} {attributes.volume} Pack"
+    }
+  }
+}

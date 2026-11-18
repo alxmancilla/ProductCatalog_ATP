@@ -1,0 +1,888 @@
+{
+  "id": "masters-pharma",
+  "retailer": {
+    "name": "Masters Pharmaceutical",
+    "shortName": "Masters",
+    "tagline": "Wholesale pharmaceutical catalog for licensed pharmacies",
+    "audienceNote": "Public visitors can browse general product information. Buyer-specific wholesale pricing and SKU-level availability are shown only to registered wholesale buyers.",
+    "disclaimer": "Demo only. All products, manufacturers, accounts, prices and inventory are fictional and synthetic. Not medical advice; not a clinical or substitution tool."
+  },
+  "catalog": {
+    "targetScale": 15000,
+    "defaultSeedCount": 700,
+    "currency": "USD",
+    "skuPrefix": "MP",
+    "skuPattern": "^MP-\\d{6}$",
+    "productIdPrefix": "MPP"
+  },
+  "commonAttributes": [
+    {
+      "key": "title",
+      "label": "Title",
+      "path": "title",
+      "search": 6,
+      "autocomplete": true
+    },
+    {
+      "key": "name",
+      "label": "Product name",
+      "path": "name",
+      "search": 6,
+      "autocomplete": true
+    },
+    {
+      "key": "activeIngredient",
+      "label": "Active ingredient",
+      "path": "activeIngredient",
+      "search": 4,
+      "autocomplete": true
+    },
+    {
+      "key": "brand",
+      "label": "Brand",
+      "path": "brand",
+      "search": 3,
+      "autocomplete": true,
+      "facet": true
+    },
+    {
+      "key": "manufacturer",
+      "label": "Manufacturer",
+      "path": "manufacturer",
+      "search": 2,
+      "facet": true
+    },
+    {
+      "key": "brandGenericDesignation",
+      "label": "Brand / generic",
+      "path": "brandGenericDesignation",
+      "facet": true
+    },
+    {
+      "key": "handlingFlags",
+      "label": "Handling",
+      "path": "handlingFlags",
+      "search": 2,
+      "facet": true
+    },
+    {
+      "key": "description",
+      "label": "Description",
+      "path": "description",
+      "search": 1
+    }
+  ],
+  "categories": [
+    {
+      "id": "generic-drugs",
+      "label": "Generic Drugs",
+      "weight": 30,
+      "description": "Multi-source generic prescription products from many labelers.",
+      "attributes": [
+        {
+          "key": "dosageForm",
+          "label": "Dosage form",
+          "facet": true,
+          "required": true,
+          "search": 3
+        },
+        {
+          "key": "strength",
+          "label": "Strength",
+          "facet": true,
+          "required": true
+        },
+        {
+          "key": "packageType",
+          "label": "Package type",
+          "facet": true,
+          "required": true,
+          "search": 2
+        },
+        {
+          "key": "packageDescription",
+          "label": "Package description",
+          "required": true,
+          "search": 2
+        },
+        {
+          "key": "packCount",
+          "label": "Units per package",
+          "type": "number"
+        }
+      ],
+      "icon": "tablet",
+      "documents": [
+        "Package insert",
+        "Safety data sheet"
+      ]
+    },
+    {
+      "id": "branded-drugs",
+      "label": "Branded Drugs",
+      "weight": 4,
+      "description": "Single-source and brand-name prescription products.",
+      "attributes": [
+        {
+          "key": "dosageForm",
+          "label": "Dosage form",
+          "facet": true,
+          "required": true,
+          "search": 3
+        },
+        {
+          "key": "strength",
+          "label": "Strength",
+          "facet": true,
+          "required": true
+        },
+        {
+          "key": "packageType",
+          "label": "Package type",
+          "facet": true,
+          "required": true,
+          "search": 2
+        },
+        {
+          "key": "packageDescription",
+          "label": "Package description",
+          "required": true,
+          "search": 2
+        },
+        {
+          "key": "packCount",
+          "label": "Units per package",
+          "type": "number"
+        }
+      ],
+      "icon": "tablet",
+      "documents": [
+        "Package insert",
+        "Medication guide"
+      ]
+    },
+    {
+      "id": "otc",
+      "label": "Over-the-Counter",
+      "weight": 20,
+      "description": "Front-of-store and behind-the-counter OTC products.",
+      "attributes": [
+        {
+          "key": "dosageForm",
+          "label": "Dosage form",
+          "facet": true,
+          "required": true,
+          "search": 3
+        },
+        {
+          "key": "strength",
+          "label": "Strength",
+          "facet": true
+        },
+        {
+          "key": "packageType",
+          "label": "Package type",
+          "facet": true,
+          "required": true,
+          "search": 2
+        },
+        {
+          "key": "packageDescription",
+          "label": "Package description",
+          "required": true,
+          "search": 2
+        },
+        {
+          "key": "packCount",
+          "label": "Units per package",
+          "type": "number"
+        }
+      ],
+      "icon": "box",
+      "documents": [
+        "Drug facts label"
+      ]
+    },
+    {
+      "id": "vaccines",
+      "label": "Vaccines",
+      "weight": 1,
+      "description": "Cold-chain vaccine products for pharmacy immunization programs.",
+      "attributes": [
+        {
+          "key": "dosageForm",
+          "label": "Dosage form",
+          "facet": true,
+          "required": true
+        },
+        {
+          "key": "presentation",
+          "label": "Presentation",
+          "facet": true,
+          "required": true,
+          "search": 3
+        },
+        {
+          "key": "dosesPerPackage",
+          "label": "Doses per package",
+          "type": "number"
+        },
+        {
+          "key": "storageTemperature",
+          "label": "Storage temperature",
+          "facet": true,
+          "required": true,
+          "search": 2
+        },
+        {
+          "key": "packageDescription",
+          "label": "Package description",
+          "required": true,
+          "search": 2
+        }
+      ],
+      "icon": "vial",
+      "documents": [
+        "Package insert",
+        "Storage & handling guide"
+      ]
+    },
+    {
+      "id": "specialty-drugs",
+      "label": "Specialty Drugs",
+      "weight": 1,
+      "description": "High-touch products with special storage or handling requirements.",
+      "attributes": [
+        {
+          "key": "dosageForm",
+          "label": "Dosage form",
+          "facet": true,
+          "required": true
+        },
+        {
+          "key": "strength",
+          "label": "Strength",
+          "facet": true,
+          "required": true
+        },
+        {
+          "key": "presentation",
+          "label": "Presentation",
+          "facet": true,
+          "search": 3
+        },
+        {
+          "key": "storageTemperature",
+          "label": "Storage temperature",
+          "facet": true,
+          "required": true,
+          "search": 2
+        },
+        {
+          "key": "distribution",
+          "label": "Distribution",
+          "facet": true
+        },
+        {
+          "key": "packageDescription",
+          "label": "Package description",
+          "required": true,
+          "search": 2
+        }
+      ],
+      "icon": "vial",
+      "documents": [
+        "Package insert",
+        "Handling & storage guide",
+        "Safety data sheet"
+      ]
+    },
+    {
+      "id": "topicals",
+      "label": "Topicals",
+      "weight": 17,
+      "description": "Creams, ointments, gels and other topical presentations.",
+      "attributes": [
+        {
+          "key": "dosageForm",
+          "label": "Dosage form",
+          "facet": true,
+          "required": true,
+          "search": 3
+        },
+        {
+          "key": "strength",
+          "label": "Strength",
+          "facet": true
+        },
+        {
+          "key": "packageType",
+          "label": "Package type",
+          "facet": true,
+          "required": true,
+          "search": 2
+        },
+        {
+          "key": "netContents",
+          "label": "Net contents",
+          "facet": true
+        },
+        {
+          "key": "packageDescription",
+          "label": "Package description",
+          "required": true,
+          "search": 2
+        }
+      ],
+      "icon": "tube",
+      "documents": [
+        "Package insert"
+      ]
+    },
+    {
+      "id": "ancillary-supplies",
+      "label": "Ancillary Supplies",
+      "weight": 27,
+      "description": "Syringes, unit-dose packaging, vials, labels and other pharmacy supplies.",
+      "attributes": [
+        {
+          "key": "supplyType",
+          "label": "Supply type",
+          "facet": true,
+          "required": true,
+          "search": 4
+        },
+        {
+          "key": "size",
+          "label": "Size / gauge",
+          "facet": true,
+          "search": 2
+        },
+        {
+          "key": "packSize",
+          "label": "Pack size",
+          "facet": true
+        },
+        {
+          "key": "material",
+          "label": "Material",
+          "facet": true,
+          "search": 1
+        },
+        {
+          "key": "packageDescription",
+          "label": "Package description",
+          "required": true,
+          "search": 2
+        }
+      ],
+      "icon": "syringe",
+      "documents": [
+        "Product specification sheet",
+        "Instructions for use"
+      ]
+    }
+  ],
+  "identifierFields": [
+    "sku",
+    "productId",
+    "sapMaterialNumber"
+  ],
+  "synonyms": [
+    [
+      "unit dose",
+      "unit-dose",
+      "ud"
+    ],
+    [
+      "syringe",
+      "syringes"
+    ],
+    [
+      "refrigerated",
+      "cold chain",
+      "fridge",
+      "2-8 c"
+    ],
+    [
+      "bottle",
+      "hdpe bottle"
+    ],
+    [
+      "prefilled syringe",
+      "pre-filled syringe",
+      "pfs"
+    ],
+    [
+      "otc",
+      "over-the-counter"
+    ]
+  ],
+  "semanticHints": [
+    {
+      "concept": "unit-dose",
+      "terms": [
+        "unit dose",
+        "unit-dose",
+        "single dose",
+        "individually sealed",
+        "sealed separately",
+        "one dose",
+        "medication cart",
+        "long-term care",
+        "blister card",
+        "blister"
+      ]
+    },
+    {
+      "concept": "cold-chain",
+      "terms": [
+        "refrigerate",
+        "refrigerated",
+        "cold chain",
+        "cold",
+        "fridge",
+        "2-8",
+        "keep cool",
+        "insulated",
+        "temperature"
+      ]
+    },
+    {
+      "concept": "bulk",
+      "terms": [
+        "bulk",
+        "high-volume",
+        "large count",
+        "500 count",
+        "1000 count",
+        "big bottle",
+        "counting"
+      ]
+    },
+    {
+      "concept": "syringe",
+      "terms": [
+        "syringe",
+        "needle",
+        "gauge",
+        "luer",
+        "draw up",
+        "injection supplies"
+      ]
+    },
+    {
+      "concept": "prefilled",
+      "terms": [
+        "prefilled",
+        "pre-filled",
+        "ready-to-use",
+        "ready to use",
+        "auto-injector",
+        "pen"
+      ]
+    },
+    {
+      "concept": "repackaging",
+      "terms": [
+        "repackag",
+        "packaging supplies",
+        "unit-dose packaging",
+        "heat-seal",
+        "heat seal",
+        "pouch roll",
+        "pharmacy supply",
+        "label roll"
+      ]
+    },
+    {
+      "concept": "jar",
+      "terms": [
+        "jar",
+        "tub",
+        "large container",
+        "454 g",
+        "1 lb"
+      ]
+    },
+    {
+      "concept": "topical",
+      "terms": [
+        "cream",
+        "ointment",
+        "gel",
+        "lotion",
+        "skin",
+        "topical",
+        "tube"
+      ]
+    },
+    {
+      "concept": "liquid",
+      "terms": [
+        "liquid",
+        "oral solution",
+        "suspension",
+        "syrup",
+        "dropper"
+      ]
+    },
+    {
+      "concept": "bottle",
+      "terms": [
+        "bottle",
+        "hdpe"
+      ]
+    }
+  ],
+  "vectorFilterFields": [
+    "category",
+    "brandGenericDesignation",
+    "manufacturer",
+    "handlingFlags",
+    "attributes.dosageForm",
+    "attributes.packageType",
+    "attributes.supplyType",
+    "status"
+  ],
+  "contentPolicy": {
+    "semanticBlockedTerms": [
+      "symptom",
+      "diagnos",
+      "treat",
+      "cure",
+      "headache",
+      "pain relief for",
+      "infection",
+      "disease",
+      "condition",
+      "dose for",
+      "safe for",
+      "equivalent to",
+      "substitute for",
+      "interchangeable"
+    ],
+    "blockedMessage": "This demo only supports product-characteristic discovery (packaging, presentation, handling, supply type). It does not answer symptom, diagnosis, treatment, equivalence or substitution questions."
+  },
+  "roles": {
+    "anonymous": {
+      "label": "Public visitor",
+      "accountFields": false
+    },
+    "pending-registration": {
+      "label": "Registered user (license not verified)",
+      "accountFields": false
+    },
+    "licensed-buyer": {
+      "label": "Registered wholesale buyer",
+      "accountFields": true
+    }
+  },
+  "personas": [
+    {
+      "id": "public",
+      "label": "Public visitor",
+      "role": "anonymous",
+      "description": "Anonymous browsing. General product information only."
+    },
+    {
+      "id": "pending",
+      "label": "Harbor Lane Pharmacy (pending verification)",
+      "role": "pending-registration",
+      "accountId": "ACCT-9001",
+      "description": "Fictional pharmacy whose license verification is pending — no restricted fields."
+    },
+    {
+      "id": "riverbend",
+      "label": "Riverbend Community Pharmacy",
+      "role": "licensed-buyer",
+      "accountId": "ACCT-1001",
+      "description": "Fictional independent pharmacy with a negotiated (synthetic) price list."
+    },
+    {
+      "id": "summit",
+      "label": "Summit LTC Pharmacy Services",
+      "role": "licensed-buyer",
+      "accountId": "ACCT-1002",
+      "description": "Fictional long-term-care pharmacy with a different (synthetic) price list."
+    }
+  ],
+  "visibility": {
+    "publicProductFields": [
+      "productId",
+      "sku",
+      "sapMaterialNumber",
+      "name",
+      "title",
+      "category",
+      "brand",
+      "brandGenericDesignation",
+      "activeIngredient",
+      "manufacturer",
+      "description",
+      "attributes",
+      "handlingFlags",
+      "status",
+      "sources",
+      "updatedAt"
+    ],
+    "restrictedFields": [
+      {
+        "key": "price",
+        "label": "Your wholesale price",
+        "format": "currency",
+        "explanation": "Buyer-specific negotiated price (synthetic). Visible only to registered wholesale buyers."
+      },
+      {
+        "key": "inventoryStatus",
+        "label": "Availability",
+        "format": "text",
+        "explanation": "SKU-level availability. Visible only to registered wholesale buyers."
+      },
+      {
+        "key": "quantityBand",
+        "label": "Quantity on hand (band)",
+        "format": "text",
+        "explanation": "Item-level inventory band. Visible only to registered wholesale buyers."
+      },
+      {
+        "key": "effectiveAt",
+        "label": "Price/availability as of",
+        "format": "datetime",
+        "explanation": "Timestamp of the projected offer record."
+      }
+    ]
+  },
+  "accountData": {
+    "collection": "offers",
+    "sourceSystem": "SAP pricing conditions + SAP inventory (simulated projection)",
+    "synthetic": {
+      "statuses": [
+        {
+          "value": "In stock",
+          "weight": 70,
+          "bands": [
+            "1–24",
+            "25–99",
+            "100+"
+          ]
+        },
+        {
+          "value": "Limited",
+          "weight": 20,
+          "bands": [
+            "1–24"
+          ]
+        },
+        {
+          "value": "Backordered",
+          "weight": 10,
+          "bands": [
+            "0"
+          ]
+        }
+      ],
+      "accountPriceFactors": {
+        "ACCT-1001": 1.0,
+        "ACCT-1002": 0.94
+      }
+    },
+    "reorder": {
+      "label": "Reorder list",
+      "itemsPerAccount": 12
+    }
+  },
+  "discoveryExamples": {
+    "keyword": [
+      "atorvastatin",
+      "unit dose",
+      "insulin syringe",
+      "ointment jar",
+      "prefilled syringe"
+    ],
+    "sku": [
+      "MP-100001"
+    ],
+    "semantic": [
+      {
+        "query": "single doses sealed separately for long-term care medication carts",
+        "expect": {
+          "anyFlag": [
+            "Unit dose"
+          ]
+        }
+      },
+      {
+        "query": "products that must stay refrigerated during shipping and storage",
+        "expect": {
+          "anyFlag": [
+            "Cold chain"
+          ]
+        }
+      },
+      {
+        "query": "fine needle syringes with small barrels for drawing up doses",
+        "expect": {
+          "attribute": [
+            "supplyType",
+            "Syringe"
+          ]
+        }
+      },
+      {
+        "query": "large bulk bottles for high-volume counting",
+        "expect": {
+          "attribute": [
+            "packageType",
+            "Bottle"
+          ]
+        }
+      },
+      {
+        "query": "creams or ointments supplied in a big jar",
+        "expect": {
+          "attribute": [
+            "netContents",
+            "454 g jar"
+          ]
+        }
+      },
+      {
+        "query": "supplies for repackaging medications into blister cards",
+        "expect": {
+          "category": "ancillary-supplies"
+        }
+      },
+      {
+        "query": "ready-to-use prefilled syringe presentation",
+        "expect": {
+          "attribute": [
+            "presentation",
+            "Prefilled syringe"
+          ]
+        }
+      }
+    ]
+  },
+  "upstreamSources": [
+    {
+      "key": "sap",
+      "label": "SAP S/4HANA material master",
+      "role": "System of record for product data"
+    },
+    {
+      "key": "sap-pricing",
+      "label": "SAP pricing conditions / inventory",
+      "role": "System of record for account price and availability (projected to offers)"
+    },
+    {
+      "key": "sap-customer",
+      "label": "SAP customer master",
+      "role": "Account identity for buyer-specific offers"
+    },
+    {
+      "key": "b2b",
+      "label": "B2B storefront",
+      "role": "Consumer of the Atlas catalog API"
+    },
+    {
+      "key": "ct-catalog",
+      "label": "CT Catalog (to be confirmed)",
+      "role": "Consumer/feed — integration direction to confirm"
+    }
+  ],
+  "syntheticDataFile": "synthetic.json",
+  "sourceOfRecord": {
+    "key": "sap",
+    "system": "SAP S/4HANA",
+    "label": "SAP S/4HANA material master (simulated extract)",
+    "externalId": {
+      "field": "sapMaterialNumber",
+      "label": "SAP material #",
+      "padTo": 18,
+      "pattern": "^\\d{6,18}$",
+      "start": 4100000
+    },
+    "plant": "1000",
+    "salesOrg": "US01",
+    "materialType": "HAWA",
+    "deletionFlagField": "LVORM",
+    "fieldMap": {
+      "MATNR": "sapMaterialNumber",
+      "ZZ_WEB_SKU": "sku",
+      "MAKTX": "name",
+      "ZZ_LONG_TEXT": "description",
+      "ZZ_CATEGORY": "category",
+      "ZZ_BRAND": "brand",
+      "ZZ_BRAND_GENERIC": "brandGenericDesignation",
+      "ZZ_ACTIVE_INGREDIENT": "activeIngredient",
+      "ZZ_MFR_NAME": "manufacturer",
+      "ZZ_DOSAGE_FORM": "attributes.dosageForm",
+      "ZZ_STRENGTH": "attributes.strength",
+      "ZZ_PKG_TYPE": "attributes.packageType",
+      "ZZ_PKG_DESC": "attributes.packageDescription",
+      "ZZ_PACK_COUNT": "attributes.packCount:number",
+      "ZZ_PRESENTATION": "attributes.presentation",
+      "ZZ_STORAGE_TEMP": "attributes.storageTemperature",
+      "ZZ_SUPPLY_TYPE": "attributes.supplyType",
+      "ZZ_SIZE": "attributes.size",
+      "ZZ_PACK_SIZE": "attributes.packSize",
+      "ZZ_HANDLING": "handlingFlags:list"
+    },
+    "assumptions": "Standard MARA/MAKT fields (MATNR, MAKTX, MTART, LVORM) plus customer Z-fields for pharmacy attributes. Field names are placeholders to validate against the customer's SAP extract."
+  },
+  "rag": {
+    "enabled": true,
+    "assistantName": "Catalog assistant",
+    "topK": 6,
+    "instructions": [
+      "Answer only questions about catalog product characteristics: packaging, presentation, pack counts, strength as labeled, storage and handling, supply type, manufacturer.",
+      "Never give clinical, dosing, therapeutic-equivalence, substitution or safety advice; say that this assistant cannot help with that.",
+      "Never state or estimate prices or stock levels."
+    ],
+    "exampleQuestions": [
+      "Which supplies do you carry for repackaging medications into unit-dose blister cards?",
+      "What vaccine presentations come in prefilled syringes, and how should they be stored?",
+      "Do you carry atorvastatin in bulk bottles, and in what counts?"
+    ],
+    "hybridWeights": {
+      "vector": 0.6,
+      "keyword": 0.2,
+      "attributes": 0.25
+    }
+  },
+  "embedding": {
+    "leadAttributes": [
+      "packageDescription",
+      "packageType",
+      "presentation",
+      "netContents",
+      "supplyType",
+      "size",
+      "packSize",
+      "storageTemperature",
+      "dosageForm"
+    ],
+    "flagPhrases": {
+      "Unit dose": "unit-dose packaging: individually sealed single doses",
+      "Bulk pack": "bulk pack: large high-volume quantity",
+      "Cold chain": "cold chain: must stay refrigerated in storage and shipping",
+      "Do not freeze": "do not freeze",
+      "Prefilled": "ready-to-use prefilled presentation",
+      "Light sensitive": "light-sensitive, protect from light",
+      "Hazardous drug": "hazardous drug handling",
+      "Limited distribution": "limited distribution",
+      "Sterile": "sterile",
+      "Latex-free": "latex-free"
+    }
+  },
+  "search": {
+    "collapseField": "productId",
+    "exactVectorThreshold": 0.05
+  },
+  "ordering": {
+    "enabled": false,
+    "label": "Add to order",
+    "disabledReason": "Ordering happens in the Masters online store or via EDI — outside this catalog demo."
+  }
+}

@@ -1,0 +1,33 @@
+"""Write the profile-generated Atlas definitions to atlas/<profile>/ for review or manual creation in the Atlas UI.
+
+Usage: uv run scripts/print_indexes.py [--out DIR]
+"""
+from pathlib import Path
+
+from _common import arg
+
+from catalog_demo.embed import create_embedder
+from catalog_demo.env import ATLAS_DIR
+from catalog_demo.jsutil import dumps
+from catalog_demo.pipelines import product_indexes, search_index_definition, synonym_docs, vector_index_definition
+from catalog_demo.profile import load_profile
+from catalog_demo.schema import build_account_lists_json_schema, build_json_schema, build_offers_json_schema
+
+profile = load_profile()
+dims = create_embedder(profile).dims
+out = Path(arg('out') or ATLAS_DIR / profile['id'])
+out.mkdir(parents=True, exist_ok=True)
+files = {
+    'search-index.catalog_search.json': search_index_definition(profile),
+    f'vector-index.catalog_vector.{dims}d.json': vector_index_definition(profile, dims),
+    'products.validator.json': build_json_schema(profile),
+    'synonyms.documents.json': synonym_docs(profile),
+    'offers.validator.json': build_offers_json_schema(profile),
+    'account_lists.validator.json': build_account_lists_json_schema(profile),
+    'account_lists.indexes.json': [{'key': {'accountId': 1, 'type': 1}, 'name': 'account_type', 'unique': True}],
+    'btree-indexes.json': {'products': product_indexes(profile),
+                           'offers': [{'key': {'accountId': 1, 'sku': 1}, 'name': 'account_sku', 'unique': True}]},
+}
+for name, body in files.items():
+    (out / name).write_text(dumps(body, indent=2) + '\n', encoding='utf-8')
+print(f'Wrote {len(files)} files to {out}')

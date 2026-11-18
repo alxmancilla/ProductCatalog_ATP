@@ -1,0 +1,137 @@
+"""
+Schema rules generated from the retailer profile.
+Core fields are strictly typed; category-specific attributes are validated per category
+(required keys only), so new attributes can be added without a migration.
+"""
+from __future__ import annotations
+
+import re
+
+# Bump when the product document shape changes; readers/migrations branch on it (schema-versioning pattern).
+SCHEMA_VERSION = 1
+CORE_REQUIRED = ['_id', 'schemaVersion', 'productId', 'sku', 'retailerId', 'category', 'name', 'description',
+                 'attributes', 'status', 'updatedAt']
+
+
+def _ext(profile: dict) -> dict | None:
+    return (profile.get('sourceOfRecord') or {}).get('externalId')
+
+
+def build_json_schema(profile: dict) -> dict:
+    ext = _ext(profile)
+    return {
+        '$jsonSchema': {
+            'bsonType': 'object',
+            'required': CORE_REQUIRED,
+            'properties': {
+                '_id': {'bsonType': 'string'},
+                'schemaVersion': {'bsonType': 'int', 'minimum': 1},
+                'productId': {'bsonType': 'string'},
+                'sku': {'bsonType': 'string', 'pattern': profile['catalog']['skuPattern']},
+                'retailerId': {'enum': [profile['id']]},
+                'category': {'enum': [c['id'] for c in profile['categories']]},
+                'name': {'bsonType': 'string', 'minLength': 3},
+                'description': {'bsonType': 'string'},
+                'brand': {'bsonType': 'string'},
+                'manufacturer': {'bsonType': 'string'},
+                'handlingFlags': {'bsonType': 'array', 'items': {'bsonType': 'string'}},
+                'attributes': {'bsonType': 'object'},
+                'status': {'enum': ['active', 'discontinued', 'draft']},
+                'updatedAt': {'bsonType': 'date'},
+                'embedding': {'bsonType': ['array', 'binData']},  # binData = BSON float32 vector (default storage)
+                **({ext['field']: {'bsonType': 'string', 'pattern': f"^\\d{{{ext['padTo']}}}$"}} if ext else {}),
+            },
+            'oneOf': [{
+                'properties': {
+                    'category': {'enum': [c['id']]},
+                    'attributes': {'bsonType': 'object', 'required': [a['key'] for a in c['attributes'] if a.get('required')]},
+                },
+            } for c in profile['categories']],
+        },
+    }
+
+
+def _missing(v) -> bool:
+    return v is None or v == ''
+
+
+def validate_product(profile: dict, doc: dict) -> list[str]:
+    """Same rules, evaluated in-process (used by seeding and mock mode). Returns a list of problems."""
+    problems = [f'missing {k}' for k in CORE_REQUIRED if _missing(doc.get(k))]
+    pattern = profile['catalog']['skuPattern']
+    if doc.get('sku') and not re.search(pattern, doc['sku']):
+        problems.append(f"sku {doc['sku']} does not match {pattern}")
+    cat = next((c for c in profile['categories'] if c['id'] == doc.get('category')), None)
+    if not cat:
+        problems.append(f"unknown category {doc.get('category')}")
+    else:
+        attrs = doc.get('attributes') or {}
+        for a in cat['attributes']:
+            if a.get('required') and a['key'] not in attrs:
+                problems.append(f"category {cat['id']} requires attributes.{a['key']}")
+    ext = _ext(profile)
+    if ext and ext['field'] in doc and not re.search(f"^\\d{{{ext['padTo']}}}$", str(doc[ext['field']])):
+        problems.append(f"{ext['field']} must be {ext['padTo']} digits")
+    if 'handlingFlags' in doc and doc['handlingFlags'] is not None and not isinstance(doc['handlingFlags'], list):
+        problems.append('handlingFlags must be an array')
+    for f in profile['visibility'].get('restrictedFields') or []:
+        if f['key'] in doc:
+            problems.append(f"restricted field \"{f['key']}\" must not be stored on the public product document")
+    return problems
+
+
+def build_offers_json_schema(profile: dict) -> dict:
+    """Validator for account-specific offers (restricted price/availability projection)."""
+    statuses = [x['value'] for x in (((profile.get('accountData') or {}).get('synthetic') or {}).get('statuses') or [])]
+    return {
+        '$jsonSchema': {
+            'bsonType': 'object',
+            'required': ['_id', 'schemaVersion', 'accountId', 'sku', 'price', 'currency', 'inventoryStatus', 'effectiveAt'],
+            'properties': {
+                '_id': {'bsonType': 'string'},
+                'schemaVersion': {'bsonType': 'int', 'minimum': 1},
+                'accountId': {'bsonType': 'string', 'minLength': 1},
+                'sku': {'bsonType': 'string', 'pattern': profile['catalog']['skuPattern']},
+                'productId': {'bsonType': 'string'},
+                'price': {'bsonType': ['double', 'int', 'long', 'decimal'], 'minimum': 0},
+                'currency': {'bsonType': 'string', 'pattern': '^[A-Z]{3}$'},
+                'inventoryStatus': {'enum': statuses} if statuses else {'bsonType': 'string'},
+                'quantityBand': {'bsonType': 'string'},
+                'effectiveAt': {'bsonType': 'date'},
+                'source': {'bsonType': 'string'},
+            },
+        },
+    }
+
+
+def build_account_lists_json_schema(profile: dict) -> dict:
+    """
+    Validator for account lists (e.g. reorder list). The embedded items array is BOUNDED (maxItems):
+    full order history belongs in its own collection; this document holds a computed top-N list.
+    """
+    mx = max(50, (((profile.get('accountData') or {}).get('reorder') or {}).get('itemsPerAccount') or 0))
+    return {
+        '$jsonSchema': {
+            'bsonType': 'object',
+            'required': ['_id', 'schemaVersion', 'accountId', 'type', 'items'],
+            'properties': {
+                '_id': {'bsonType': 'string'},
+                'schemaVersion': {'bsonType': 'int', 'minimum': 1},
+                'accountId': {'bsonType': 'string', 'minLength': 1},
+                'type': {'enum': ['reorder', 'favorites']},
+                'source': {'bsonType': 'string'},
+                'items': {
+                    'bsonType': 'array', 'maxItems': mx,
+                    'items': {
+                        'bsonType': 'object', 'required': ['sku'],
+                        'properties': {
+                            'sku': {'bsonType': 'string', 'pattern': profile['catalog']['skuPattern']},
+                            'lastOrderedAt': {'bsonType': 'date'},
+                            'lastQuantity': {'bsonType': 'int', 'minimum': 0},
+                            'timesOrdered': {'bsonType': 'int', 'minimum': 0},
+                        },
+                    },
+                },
+            },
+        },
+    }

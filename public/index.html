@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Catalog &amp; Discovery Demo</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <a class="skip" href="#main">Skip to results</a>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true"></div>
+      <div>
+        <h1 id="retailerName">Loading catalog…</h1>
+        <p id="tagline" class="muted"></p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="reorderBtn" class="ghost" type="button" hidden>↻ <span id="reorderLabel">Reorder list</span></button>
+      <div class="persona">
+        <label for="personaSelect">Demo persona <span class="tag warn">not real authentication</span></label>
+        <select id="personaSelect"></select>
+      </div>
+    </div>
+  </header>
+
+  <div class="engine-strip" aria-live="polite">
+    <span id="searchBadge" class="badge"></span>
+    <span id="vectorBadge" class="badge" hidden></span>
+    <span id="ragBadge" class="badge" hidden></span>
+    <label class="presenter"><input type="checkbox" id="presenterToggle" /> Presenter mode</label>
+    <button id="hoodBtn" class="link" type="button" hidden>Under the hood ⟶</button>
+  </div>
+
+  <div id="accessBanner" class="banner" role="status"></div>
+
+  <section class="searchbar" aria-label="Search the catalog">
+    <div class="tabs" role="tablist" aria-label="Search mode (presenter)" id="modeTabs" hidden>
+      <button role="tab" id="tabSmart" aria-selected="true" aria-controls="main">Smart search</button>
+      <button role="tab" id="tabKeyword" aria-selected="false" aria-controls="main">Keyword &amp; SKU</button>
+      <button role="tab" id="tabSemantic" aria-selected="false" aria-controls="main">Describe it <small>(Vector Search)</small></button>
+      <button role="tab" id="tabAsk" aria-selected="false" aria-controls="main" hidden>Ask <small>(RAG)</small></button>
+    </div>
+    <form id="searchForm" class="search-row" autocomplete="off">
+      <div class="combo">
+        <label for="q" class="sr-only">Search query</label>
+        <input id="q" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="acList" placeholder="" />
+        <ul id="acList" role="listbox" class="ac" hidden></ul>
+      </div>
+      <button type="submit" class="primary">Search</button>
+    </form>
+    <div id="examples" class="examples" aria-label="Example searches"></div>
+  </section>
+
+  <div class="layout">
+    <aside class="sidebar" aria-label="Browse and refine">
+      <h2>Categories</h2>
+      <ul id="categoryList" class="cats"></ul>
+      <div class="facet-head"><h2>Refine</h2><button id="clearFilters" class="link" type="button">Clear</button></div>
+      <div id="facets"></div>
+    </aside>
+
+    <main id="main" tabindex="-1">
+      <div id="resultHeader" class="result-header"></div>
+      <div id="suggestions" class="suggestions" aria-label="Suggested filters"></div>
+      <div id="notice"></div>
+      <div id="answer"></div>
+      <div id="results" class="grid" aria-live="polite" aria-busy="false"></div>
+      <div id="pager" class="pager"></div>
+    </main>
+  </div>
+
+  <dialog id="detail" aria-labelledby="detailTitle">
+    <div class="dialog-body" id="detailBody"></div>
+  </dialog>
+
+  <dialog id="reorder" aria-labelledby="reorderTitle" class="wide">
+    <div class="dialog-body" id="reorderBody"></div>
+  </dialog>
+
+  <dialog id="hood" aria-labelledby="hoodTitle" class="wide">
+    <div class="dialog-body">
+      <div class="dialog-head"><h2 id="hoodTitle">Under the hood</h2><button class="close" data-close aria-label="Close">×</button></div>
+      <div class="tabs small" role="tablist" id="hoodTabs"></div>
+      <pre id="hoodPre" tabindex="0"></pre>
+    </div>
+  </dialog>
+
+  <footer class="foot"><p id="disclaimer"></p></footer>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

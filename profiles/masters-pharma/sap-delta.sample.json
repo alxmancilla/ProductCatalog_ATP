@@ -1,0 +1,28 @@
+{
+  "_comment": "FICTIONAL SAP S/4HANA material-master delta (MATMAS-style, flattened to JSON). Standard fields: MATNR, MAKTX, MTART, LVORM. ZZ_* are assumed customer extension fields to validate with the retailer.",
+  "extractedAt": "2026-11-12T02:00:00Z",
+  "records": [
+    {
+      "MATNR": "4100001", "MTART": "HAWA",
+      "MAKTX": "Amlodipine besylate Tablet 5 mg — Barcoded unit-dose pouches, 100 count",
+      "ZZ_PKG_DESC": "Individually sealed, barcoded unit-dose pouches, 100 count",
+      "ZZ_LONG_TEXT": "Generic Amlodipine besylate 5 mg Tablet supplied as individually sealed, barcoded unit-dose pouches, 100 count by Duskmere Labs (fictional labeler)."
+    },
+    {
+      "MATNR": "000000000004199001", "MTART": "HAWA", "ZZ_WEB_SKU": "MP-199001",
+      "MAKTX": "Losartan potassium Tablet 50 mg — 10 x 10 unit-dose blister cards, individually sealed",
+      "ZZ_LONG_TEXT": "Generic Losartan potassium 50 mg Tablet supplied as 10 x 10 unit-dose blister cards, individually sealed, by Wrenfield Pharma (fictional labeler).",
+      "ZZ_CATEGORY": "generic-drugs", "ZZ_BRAND": "Generic", "ZZ_BRAND_GENERIC": "Generic",
+      "ZZ_ACTIVE_INGREDIENT": "Losartan potassium", "ZZ_MFR_NAME": "Wrenfield Pharma",
+      "ZZ_DOSAGE_FORM": "Tablet", "ZZ_STRENGTH": "50 mg", "ZZ_PKG_TYPE": "Unit-dose blister",
+      "ZZ_PKG_DESC": "10 x 10 unit-dose blister cards, individually sealed", "ZZ_PACK_COUNT": "100",
+      "ZZ_HANDLING": "Unit dose"
+    },
+    { "MATNR": "4100002", "LVORM": "X" },
+    {
+      "MATNR": "4199002", "ZZ_WEB_SKU": "MP-199002", "ZZ_CATEGORY": "generic-drugs",
+      "MAKTX": "Incomplete material missing dosage form", "ZZ_LONG_TEXT": "Should be rejected by validation.",
+      "ZZ_STRENGTH": "10 mg", "ZZ_PKG_TYPE": "Bottle", "ZZ_PKG_DESC": "HDPE bottle, 30 count"
+    }
+  ]
+}

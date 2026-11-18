@@ -1,0 +1,59 @@
+{
+  "$jsonSchema": {
+    "bsonType": "object",
+    "required": [
+      "_id",
+      "accountId",
+      "sku",
+      "price",
+      "currency",
+      "inventoryStatus",
+      "effectiveAt"
+    ],
+    "properties": {
+      "_id": {
+        "bsonType": "string"
+      },
+      "accountId": {
+        "bsonType": "string",
+        "minLength": 1
+      },
+      "sku": {
+        "bsonType": "string",
+        "pattern": "^MP-\\d{6}$"
+      },
+      "productId": {
+        "bsonType": "string"
+      },
+      "price": {
+        "bsonType": [
+          "double",
+          "int",
+          "long",
+          "decimal"
+        ],
+        "minimum": 0
+      },
+      "currency": {
+        "bsonType": "string",
+        "pattern": "^[A-Z]{3}$"
+      },
+      "inventoryStatus": {
+        "enum": [
+          "In stock",
+          "Limited",
+          "Backordered"
+        ]
+      },
+      "quantityBand": {
+        "bsonType": "string"
+      },
+      "effectiveAt": {
+        "bsonType": "date"
+      },
+      "source": {
+        "bsonType": "string"
+      }
+    }
+  }
+}

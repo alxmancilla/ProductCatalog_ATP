@@ -1,0 +1,276 @@
+# Product Catalog & Discovery on MongoDB Atlas — reusable retailer demo
+
+A runnable proof of concept showing how MongoDB Atlas supports a **flexible product catalog** and **product discovery**: keyword search, autocomplete, facets, exact SKU lookup, and **Atlas Vector Search** semantic discovery. It also includes a **gated buyer view**. All retailer-specific rules live in a replaceable profile. **Masters Pharmaceutical** is the default profile. **Northwind Trail Supply** (fictional outdoor gear) shows that the same code works for a different retailer.
+
+> All products, manufacturers, accounts, prices and inventory are **fictional and synthetic**. This is not a clinical, substitution or ordering tool.
+
+## Implementations
+
+The demo is implemented in **Python (default)** in [`python/`](python/README.md). A **Node.js** version with the same features is kept in `src/`, `scripts/` and `test/`. Both share `profiles/`, `public/` (the browser UI), `atlas/` and `.env`. They produce identical data, API responses, index definitions and versioned index names, so they can use the same seeded Atlas database interchangeably. All commands below are for Python; the [Node.js equivalents](#nodejs-version) are listed at the end of this section.
+
+## Quick start (no cluster needed)
+
+Requires Python ≥ 3.11 and [uv](https://docs.astral.sh/uv/).
+
+```bash
+cd python
+uv sync                                   # pymongo, FastAPI, uvicorn, httpx
+uv run pytest                             # 88 focused checks
+uv run scripts/sap_sync.py                # dry-run a sample SAP material-master delta
+uv run python -m catalog_demo.server      # http://localhost:3000  (Masters, mock mode; API docs at /api/docs)
+PROFILE=northwind-outdoor uv run python -m catalog_demo.server
+```
+
+Mock mode is labeled in the UI with **amber** badges ("simulated Atlas Search", "SIMULATED vector search"). It runs the same service, access-control, and profile logic, and it shows the Atlas pipeline that *would* run. If `VOYAGE_API_KEY` is set in `.env`, mock mode embeds the catalog with Voyage at startup; add `EMBEDDING_PROVIDER=local` for an instant offline start.
+
+## Atlas mode
+
+Run the commands from `python/`.
+
+1. Use a dedicated Atlas demo project and cluster (M10+ recommended; Atlas Search and Vector Search are also available on free and Flex tiers, subject to their limits). Allow your IP and create a DB user.
+2. `cp .env.example .env` (in the repository root), then set `DATA_MODE=atlas` and either the three least-privilege URIs `MONGODB_URI_PUBLIC` / `_ACCOUNT` / `_WRITER` (recommended; see `docs/SECURITY_AND_OPERATIONS.md`) or a single `MONGODB_URI`. Optionally set `VOYAGE_API_KEY` to get real embeddings.
+3. `uv run scripts/seed.py` (or `uv run scripts/seed.py --count 15000` for full Masters scale). This creates `products` with a `$jsonSchema` validator, `offers`, `synonyms`, and B-tree indexes. It then checks that the validator rejects a bad record.
+4. `uv run scripts/create_indexes.py`. This deploys the versioned search and vector indexes blue/green: it builds them next to the live ones, waits until they're READY, then switches the `catalog_meta.activeIndexes` pointer. The `--status`, `--rollback` and `--prune` flags manage versions. To review the definitions or paste them into the Atlas UI, run `uv run scripts/print_indexes.py` (written to `atlas/<profile>/`).
+5. `uv run python -m catalog_demo.server`. The badges turn **green** for Atlas Search. Vector Search shows green only when the embeddings are real (Voyage).
+6. Optional: `uv run scripts/atlas_smoke.py` runs 29 read-only checks against the cluster, and `uv run scripts/eval_semantic.py` scores discovery quality.
+
+If you change the embedding provider, run steps 3–4 again, because the vector dimensions differ (local = 512, Voyage = 1024).
+
+### Node.js version
+
+Requires Node 20+. Run from the repository root.
+
+| Python (`python/`) | Node.js (repository root) |
+| --- | --- |
+| `uv sync` | `npm install` |
+| `uv run pytest` | `npm test` |
+| `uv run python -m catalog_demo.server` | `npm start` |
+| `uv run scripts/seed.py [--count N] [--dry-run]` | `npm run seed [-- --count N]` |
+| `uv run scripts/create_indexes.py [--status \| --rollback \| --prune]` | `npm run indexes` / `indexes:status` / `indexes:rollback` / `indexes:prune` |
+| `uv run scripts/print_indexes.py` | `npm run print-indexes` |
+| `uv run scripts/eval_semantic.py` | `npm run eval:semantic` |
+| `uv run scripts/sap_sync.py [--dry-run]` | `npm run sap:sync` |
+| `uv run scripts/atlas_smoke.py` | `npm run atlas:smoke` |
+
+## Shopper experience (what a buyer sees)
+
+- **One search box** (`/api/find`, `python/catalog_demo/experience.py`) that routes each query:
+  - **SKU or SAP material number** → exact lookup.
+  - **Short keyword query** → Atlas Search, with results grouped into product families plus facets.
+  - **Descriptive query** (4+ content words) → hybrid keyword + vector search.
+  - **Question** → grounded answer with SKU citations.
+  - **No keyword matches** → closest semantic matches, with a clear note and "remove filter" chips.
+
+  The technical tabs (Keyword / Describe it / Ask), similarity scores, routing labels, timings and "Under the hood" are behind a **Presenter mode** switch.
+- **Product families:** results show one card per product (`productId`, for example "Atorvastatin calcium 20 mg Tablet") with "N options · M manufacturers". The **family page** has pack and manufacturer selectors (only dimensions that actually vary, without redundant ones), a details / all-options / documents tab set, provenance, and a buy box.
+  - The **buy box** shows your price and availability, plus a **disabled "Add to order"** that explains ordering happens in the online store or EDI.
+  - It also shows **"In stock in other options"**: the same product in a different pack or from another manufacturer, explicitly *not* a therapeutic substitute.
+- **"Narrow down" chips** turn query words into filters across all categories ("bulk bottles" → *Package type: Bottle*, *Handling: Bulk pack*; "refrigerated" → *Handling: Cold chain*). Active filters appear as removable chips.
+- **Buyer tools:** a **Reorder list** (synthetic order history in `account_lists`, gated like prices and fetched with one indexed `$in` query) and ☆ favorites (stored in the browser for the demo).
+- **Placeholder product images** (an icon per category, set in the profile) and a **Documents** tab (package insert, SDS and so on, labeled as samples).
+
+## Architecture
+
+```
+ Upstream systems of record (simulated: SAP)            MongoDB Atlas                                 Demo app (Python 3.11+, FastAPI)
+ ┌───────────────────────┐   seed / sync    ┌──────────────────────────────────────┐   ┌──────────────────────────────────────────┐
+ │ ERP item master       │ ───────────────▶ │ products   (public content only)     │◀──│ catalog service (catalog.py)              │
+ │ PIM / catalog content │                  │  • core fields + attributes{} + flags │   │  • SKU pattern → exact find (deterministic)│
+ │ Embedding provider    │ ── embeddings ─▶ │  • embedding[] + embeddingMeta        │   │  • keyword → 1× $search (+facets, count)   │
+ │ Pricing engine        │ ───────────────▶ │ offers     (accountId+sku, restricted)│   │  • semantic → embed query → $vectorSearch  │
+ │ Customer/account sys. │                  │ synonyms   (Atlas Search synonyms)    │   │  • access.py: persona→role→allowed fields  │
+ └───────────────────────┘                  │ Search idx: catalog_search            │   │  • offers joined ONLY for entitled roles   │
+                                            │ Vector idx: catalog_vector            │   └──────────────▲───────────────────────────┘
+                                            └──────────────────────────────────────┘                  │ JSON API (/api/*)
+                                                     profiles/<retailer>/profile.json ───────────▶  Browser UI (public/)
+```
+
+**Data flow:** profile + synthetic templates → generator → validated product documents → embedding text (public fields only) → embeddings → `products`. Offers are generated per fictional account → `offers`. At query time, the browser sends a demo persona header. The server resolves persona → role → entitlement from the profile, runs Atlas queries that project **public fields only**, and adds `offers` fields only when the role allows it.
+
+**Stack choice:** Python with FastAPI, the official `pymongo` driver (≥ 4.13, using its native async `AsyncMongoClient`; BSON float32 vectors need ≥ 4.10) and `httpx` for the Voyage and LLM APIs, plus a vanilla HTML/JS front end with no build step. Pipelines are plain Python dicts that read almost exactly like the MQL in the Atlas docs. Python code paths below are relative to `python/catalog_demo/`. The Node.js version (`node:http`, `mongodb` driver ≥ 6.6, one dependency) mirrors the same module layout in `src/`.
+
+## Data model
+
+`products` (one document per SKU; the stable `productId` groups package variants):
+
+```json
+{
+  "_id": "MP-100001", "sku": "MP-100001", "productId": "MPP-01081", "retailerId": "masters-pharma",
+  "category": "generic-drugs",
+  "name": "Amlodipine besylate Tablet 5 mg — Individually sealed unit-dose pouches, 100 count",
+  "brand": "Generic", "brandGenericDesignation": "Generic", "activeIngredient": "Amlodipine besylate",
+  "manufacturer": "Duskmere Labs",
+  "description": "Generic Amlodipine besylate 5 mg Tablet supplied as …",
+  "attributes": { "dosageForm": "Tablet", "strength": "5 mg", "packageType": "Unit-dose pouch",
+                  "packageDescription": "Individually sealed unit-dose pouches, 100 count", "packCount": 100 },
+  "handlingFlags": ["Unit dose"],
+  "status": "active",
+  "sources": { "erp": { "itemId": "ERP-100001", "syncedAt": "…" }, "pim": { "contentVersion": 2, "syncedAt": "…" } },
+  "embedding": [/* 512 or 1024 floats */],
+  "embeddingMeta": { "model": "voyage:voyage-4-lite", "dims": 1024, "sourceHash": "…", "embeddedAt": "…", "simulated": false },
+  "updatedAt": "…"
+}
+```
+
+- **Core fields** are typed and required by the validator. **`attributes`** varies by category; for each category the validator requires only the keys marked `required` in the profile (`oneOf` per category). New optional attributes need no migration (see `docs/PROFILE_GUIDE.md`).
+- **`offers`** is kept separate on purpose: `{ _id: "ACCT-1001:MP-100001", accountId, sku, productId, price, currency, inventoryStatus, quantityBand, effectiveAt, source }`. It has a different owner (the pricing engine and ERP), a different update rate, and a different access boundary. It has a unique index on `{accountId, sku}`. The validator also rejects restricted keys placed on product docs.
+- **Why not embed offers in products?** Thousands of accounts × SKUs would create unbounded arrays, and every price change would rewrite catalog documents. A simple projection query by `accountId` is also easier to secure.
+
+## Indexes (generated from the profile — `pipelines.py`)
+
+- **`catalog_search`** (Atlas Search, `dynamic: false`, `lucene.standard`):
+  - `string` on profile search fields (name, activeIngredient, brand, manufacturer, description, handlingFlags, attributes.*).
+  - `autocomplete` (edgeGram 2–15) on name, activeIngredient, brand, sku, and productId.
+  - `token` on every facet path, `category`, `status`, `sku`, `productId`, and `name` (used for sort).
+  - A synonym mapping `catalog_synonyms` that reads from the `synonyms` collection.
+- **Query (one round trip):** `$search` uses the `facet` collector around a `compound` operator, followed by `$facet { docs: [$skip, $limit, $project], meta: [$replaceWith: "$$SEARCH_META"] }`. This returns the results page, facet buckets and total count in a single call. `compound.should` has one weighted `text` clause per boost tier, not per field (8 clauses instead of 17), each using synonyms. It also has a `phrase` boost, a fuzzy `text` clause (maxEdits 1) and `autocomplete`. `compound.filter` holds `equals` clauses for category, status and facets, so filters decide what is included and scoring decides only the order. Facets use `type: "string"` on `token` fields. Counts use `count: { type: "lowerBound", threshold: 1000 }`, which is exact up to 1,000 and cheaper above that; the UI shows "1,000+".
+- **`catalog_vector`** (Vector Search): `vector` on `embedding` (`cosine`, 512 local or 1024 Voyage dims), plus `filter` fields from `profile.vectorFilterFields`. The query is `$vectorSearch` as the first stage, with an MQL pre-filter (`$eq` / `$in` / `$and`). A small **query planner** (`vector_plan()` in `catalog.py`) chooses the mode from cached category counts:
+  - pre-filter keeps < 5% of the catalog (for example Vaccines or Specialty) → **exact (ENN)** search, so recall isn't lost to approximate search;
+  - broad category plus attribute filters → ANN with `numCandidates = 40 × limit`;
+  - otherwise → ANN with `20 × limit` (capped at 10,000).
+
+  The chosen mode is shown as a chip above semantic results and in the debug output. Filters on fields not indexed for vector filtering are dropped and greyed out in the UI.
+- **B-tree (`product_indexes()` in `pipelines.py`):** `_id` is the SKU, so SKU lookups use the built-in `_id` index and no duplicate `sku` index is created. `productId`, `sapMaterialNumber` (unique) and `{status, category}` are indexed, so every `$or` branch of the identifier lookup and the SAP sync's lookup by material number are indexed. `offers {accountId, sku}` (unique). `offers` also has its own `$jsonSchema` validator: numeric price ≥ 0, ISO currency, status enum, date `effectiveAt`.
+- **Aggregation:** `$match` → `$group` gives the category counts. Result shaping uses `$project` with the profile's public-field whitelist plus `$meta` scores.
+
+**Verified against current MongoDB docs (Nov 2026):**
+- `$vectorSearch` syntax and limits: must be the first stage, `numCandidates` ≤ 10,000, filters must use indexed `filter` fields. BSON float32 vectors need PyMongo ≥ 4.10 (Node driver ≥ 6.6).
+- Atlas **automated embeddings** (`autoEmbed`) is still **Preview**, so this demo generates embeddings in the app. That works on all GA clusters.
+- Hybrid fusion: `$rankFusion` requires MongoDB 8.0+ (`$scoreFusion` 8.3+). The interactive Keyword and Describe-it tabs stay separate, visible paths with shared filters. **RAG retrieval** is hybrid. In Atlas mode on 8.0+ it uses a single `$rankFusion` query (vector + limited `$search`, with `$project` applied after fusion). On older clusters, or in mock mode, it runs two parallel results-only queries (no facets or count) fused with the same RRF formula (k = 60) in app code. This is detected from `buildInfo` and can be overridden with `HYBRID_FUSION=server|app`.
+
+## Embeddings
+
+- **Input:** `embedding_text()` (`text.py`) combines name, category, type, ingredient, labeled attributes, handling flags, and description. It uses **public content only**, so vectors never encode price or stock. Queries are embedded with `input_type=query` and documents with `input_type=document`.
+- **Storage:** in Atlas, vectors are stored as BSON `binData` float32 (vector subtype) by default. That's about 4 KB per 1024-dim vector instead of about 15 KB as an array of doubles (≈ 180 MB → ≈ 60 MB at 15,000 SKUs). Atlas Vector Search indexes this format directly, and queries still send plain float arrays. Set `EMBEDDING_STORAGE=array` to see readable vectors in Compass.
+- **Providers:** Voyage AI `voyage-4-lite` (1024 dims, configurable) when `VOYAGE_API_KEY` is set. Otherwise a **simulated** local embedder: hashed tokens, bigrams, and the profile's `semanticHints` concepts. It runs offline and is deterministic, but it is **not** a learned model. The UI, the API `status`, and `embeddingMeta.simulated` all say so.
+- **Refresh:** `embeddingMeta.sourceHash` is a hash of the embedding text. In production, re-embed when the hash changes, for example with a change stream or Atlas Trigger on `products` that queues changed SKUs to an embedding worker. Re-embed everything when the model changes. Atlas does not do this automatically for app-generated vectors.
+
+## Deliverables in this repo
+
+| Path | What |
+| --- | --- |
+| `profiles/masters-pharma/` | Default profile + synthetic templates (7 categories, 15,251 max SKUs) |
+| `profiles/northwind-outdoor/` | Compact fictional non-pharma profile |
+| `python/catalog_demo/` | **Default implementation:** profile loader, generator, validator, embeddings, pipelines, Atlas & mock engines, access rules, FastAPI server |
+| `python/scripts/` | `seed.py` (`--count`, `--dry-run`), `create_indexes.py`, `print_indexes.py`, `eval_semantic.py`, `sap_sync.py`, `atlas_smoke.py` |
+| `python/tests/` | 88 pytest checks |
+| `public/` | Demo UI shared by both implementations (accessible labels, ARIA combobox autocomplete, loading/empty/error states) |
+| `atlas/masters-pharma/` | Generated index, validator, and synonym definitions (512-dim local variant; regenerate with `print_indexes.py`) |
+| `src/`, `scripts/`, `test/` | Node.js implementation (same features and module layout) |
+| `docs/DEMO_SCRIPT.md` | 6-minute presenter script |
+| `docs/PROFILE_GUIDE.md` | How to reuse for another retailer |
+| `docs/SECURITY_AND_OPERATIONS.md` | Least-privilege DB users (database-enforced price boundary) and blue/green search-index deployment |
+| `docs/SAP_AND_RAG.md` | SAP source-of-record mapping and sync, Elasticsearch/Cosmos → Atlas target architecture, RAG design |
+| `python/catalog_demo/sync/source_sync.py`, `python/scripts/sap_sync.py`, `profiles/masters-pharma/sap-delta.sample.json` | SAP delta → validated upserts, selective re-embedding, discontinue |
+| `python/catalog_demo/rag.py` | Optional RAG: hybrid retrieval (RRF), grounded prompt, citation verification |
+
+## Test results
+
+**Python (Nov 17 2026):** `uv run pytest` → **88/88 pass** (about 5 s, mock mode). The Python port was checked against the Node.js version:
+- Same profile and seed produce the same products, offers and reorder lists (3,000 products, 6,000 offers), and the simulated embeddings are bit-for-bit identical.
+- 25 API requests in mock mode return the same JSON (rankings, facets, debug pipelines), except timing fields.
+- All 8 generated Atlas definition files and the versioned index names are identical.
+- `eval_semantic.py` gives the same scores in mock mode, and `atlas_smoke.py` passes **29/29** on Atlas with the same quality numbers as the Node.js smoke test.
+
+The history below was measured with the Node.js version, before the port. The Python version reproduces its current results.
+
+**Node.js (mock mode, Node 24):** `npm test` → **88/88 pass**. At the time of the history below it was **75/75**. Twelve checks in `test/experience.test.js` cover: titles shared per family; family axes and access; grouped results; single-box routing including refusal; filter suggestions; and the reorder-list boundary over HTTP. Before those, **63/63**: Twelve checks cover review items 5–8: binData float32 round-trip and size; ENN, ANN 20× and ANN 40× planning; results-only hybrid retrieval; the `$rankFusion` pipeline shape; and `lowerBound` counts. Before those, Three checks were added after the MongoDB review: every identifier `$or` branch is indexed and SKU uses `_id`; the grouped text clauses cover every weighted path exactly once; and the offers validator rejects bad records. The keyword-pipeline test now asserts a single round trip. The 15 new checks cover: SAP material numbers and provenance; lookup with or without leading zeros; field-map coercion; a sample delta producing an update with re-embed, an insert, a discontinue and a rejection; identical deltas being no-ops; RAG answers citing only retrieved SKUs; hybrid retrieval finding exact keyword matches; prices and stock never appearing in the prompt for buyers; fabricated citations being flagged; clinical questions refused before generation; and `/api/ask` over HTTP. The original 33 checks cover:
+- Profile validity, and detection of a field listed as both public and restricted.
+- The generator is deterministic, covers all categories, stays schema-valid, never writes restricted fields onto product docs, and can produce 15,000 unique SKUs (~0.1 s).
+- Keyword: ingredient ranking, `unit dose` ranking, `ud` synonym, autocomplete, category + attribute filters, category-adaptive facets.
+- Exact SKU: case-insensitive and deterministic. An unknown SKU returns 0 results (no fuzzy guess). A SKU typed into semantic search goes to exact lookup.
+- Access boundary: public, pending, unknown, and missing personas get no restricted values (in the service and over HTTP). Buyers get only the configured keys, and the two accounts get different prices. Northwind members get `price` + `inventoryStatus` only.
+- Semantic: 7 labeled Masters queries and 2 Northwind queries; pre-filters respected; clinical queries refused; disclaimer and simulated label present.
+- Atlas definitions: every facet path is mapped as `token`; `$vectorSearch` is the first stage and only uses indexed filters; the keyword `$project` excludes restricted fields and embeddings.
+
+`npm run eval:semantic` (simulated embeddings, 700-SKU seed): **hit@1 7/7, mean P@5 0.94** (the prefilled-syringe query scores 0.60 because only 3 matching SKUs exist in the seed). Northwind: hit@1 2/2, P@5 0.90.
+
+### First Atlas run (Nov 16 2026: MongoDB 9.0.7, Voyage `voyage-4-lite` via the Atlas-issued key, 700 SKUs) — `npm run atlas:smoke`
+- **Infrastructure: 15/15 pass.**
+  - Seed and validator rejection work, and both search indexes became queryable.
+  - Vectors are stored as `binData` float32 (4,098 bytes each).
+  - Browse with `sort` + facet collector works in one round trip.
+  - Keyword search, synonyms (`ud`), fuzzy (`atorvastatn`), autocomplete and facet filters all work.
+  - Exact SKU lookup, and SAP material number without leading zeros, work. Identifier `explain` shows 1 key / 1 doc examined (no COLLSCAN).
+  - The public vs buyer boundary holds.
+  - Exact (ENN) vector search runs on the Vaccines filter, and `$rankFusion` runs in one round trip with `scoreDetails`.
+  - Clinical queries are refused.
+  - Typical latency is 100–700 ms from this laptop to the shared cluster.
+- **Semantic relevance with real embeddings — first run:** vector hit@1 5/7, P@5 0.60; hybrid hit@1 3/7.
+- **After tuning (same day):**
+  - **Embedding text** leads with packaging, presentation and handling, and the profile turns handling flags into plain-language phrases (`embedding.leadAttributes`, `embedding.flagPhrases`).
+  - **Near-duplicates are grouped** (`search.collapseField: "name"`), using an aggregation `$group` after `$vectorSearch` / `$rankFusion` with 4× over-fetch. Cards show "also from N other manufacturers".
+  - **Hybrid** uses weights 0.7 vector / 0.3 keyword, and the lexical branch only receives the question's content words (`keywordify`).
+  - **Result:** vector hit@1 5/7, P@5 0.66; **hybrid hit@1 5/7, P@5 0.66** (up from 3/7, 0.46).
+- **Fixing the two misses (Nov 16 2026).** Two general changes, both measured on Atlas with `npm run eval:semantic` and `npm run atlas:smoke`:
+  1. **Embedding model:** `voyage-4-large` for documents *and* queries.
+
+     | | voyage-4-lite | voyage-4 | voyage-4-large |
+     |---|---|---|---|
+     | Pure vector hit@1 / P@5 | 5/7 · 0.66 | 5/7 · 0.69 | **6/7 · 0.80** |
+
+     It fixes the prefilled-syringe miss. Embedding documents with large and queries with lite (allowed within the voyage-4 family) scored *worse* (5/7), so both use large. Query-embedding latency was about 175 ms for both. Large costs more per token; confirm pricing for the full catalog.
+  2. **Recognized attributes as a third hybrid signal:** the catalog values the "Narrow down" logic finds in the query (for example "bulk bottles" → *Package type = Bottle*, *Handling = Bulk pack*) become a third `$rankFusion` input. That input is an `equals`-on-`token` `$search`, so products matching more recognized values rank higher. It's a **soft** signal: it re-ranks and never removes results (tested).
+     - Weights `{ vector: 0.6, keyword: 0.2, attributes: 0.25 }`, chosen from a sweep on Atlas at full Smart-search depth. Attribute weights 0.2–0.3 all gave 7/7; 0.4 let a lexical match ("Blister card" drug packs) outrank the semantic intent of "supplies for repackaging…".
+- **Result on Atlas (voyage-4-large, 700 SKUs):**
+  - **Smart search hit@1 7/7, P@5 0.89.**
+  - Pure vector 6/7 · 0.80; hybrid without attributes 6/7 · 0.80.
+  - `atlas:smoke` passes **27/27**.
+  - "large bulk bottles…" now returns bulk bottles first. Pure vector still returns vials and cups, which is why Smart search adds the attribute signal.
+  - The prefilled-syringe query's P@5 of 0.6 is the ceiling: only 3 such families exist in the 700-SKU seed.
+  - **Caveat:** 7 labeled queries is a tiny, synthetic set, and the weights were picked on it. Validate on real Masters search logs before treating these numbers as representative.
+- Note: `$rankFusion` can report the same rank for documents with identical lexical scores (identical text from different labelers), which is expected. It reports `rank: "NA"` for inputs that didn't return a document; those are now omitted from "retrieved via".
+
+- **Shopper-UX iteration on Atlas (`npm run atlas:smoke`, 25/27):**
+  - Grouped keyword results: 6 products / 27 SKUs for "atorvastatin" in one round trip.
+  - Single-box routing works: identifier ~110 ms, hybrid ~900 ms on first call (includes building the suggestion vocabulary), answer ~340 ms.
+  - "bulk bottles" suggests *Package type = Bottle*.
+  - Family page with in-stock alternatives works, and the reorder list is gated.
+  - The two remaining failures are the known semantic misses above.
+
+### MongoDB assessment and fixes (Nov 16 2026, read-only evidence from Atlas: `$collStats`, `$indexStats`, `explain`, 5× timed runs)
+- **Every query path uses an index.** Identifier `$or` (1 key / 1 doc), SAP sync (EXPRESS_IXSCAN), reorder `_id $in`, offers `{accountId, sku}`, category counts (covered, 0 docs examined). No collection scans, no unused indexes.
+- **Changes made:**
+  - **Faster descriptive search:** the query embedding now starts in parallel with facet and attribute detection, and unfiltered facets are cached (5 min).
+  - **Family page in one round trip:** `familyPipeline()` uses `$match` + `$lookup` into offers, and the `$lookup` uses the `account_sku` index with no collection scan. The `$lookup` is **only added for entitled accounts** (tested).
+  - **No in-memory sort on the family page:** `{productId: 1, _id: 1}` replaces `{productId: 1}`.
+  - **Connection settings:** `minPoolSize: 2` and `zlib` compression, both configurable, with the reasoning in comments.
+  - **Schema versioning:** `schemaVersion` (int) is required on `products`, `offers` and `account_lists`.
+  - **Bounded account lists:** `account_lists` has a validator, and its `items` array is capped with `maxItems`. Verified on Atlas: a 60-item list is rejected.
+  - **Browse sort by title:** browse now sorts by the token-indexed `title` that cards display.
+- **Latency, medians from a remote laptop (108 ms round trip):**
+
+  | Path | Before | After |
+  |---|---|---|
+  | Descriptive Smart search | 602 ms | **380 ms** |
+  | Family page (buyer) | 227 ms | **111 ms** |
+  | Keyword search | 161 ms | **121 ms** |
+  | `$rankFusion` | 260 ms | **189 ms** |
+
+  Most of what remains is network distance plus the Voyage call (~177 ms). Running the app in the cluster's region is the next big win.
+- **Least-privilege users and blue/green indexes, done:** see `docs/SECURITY_AND_OPERATIONS.md`.
+  - **Users:** `catalog_public_app` gets *Unauthorized* on offers, `catalog_account_app` is used only for entitled personas, and `catalog_writer` handles scripts.
+  - **Indexes:** versioned, content-addressed index names behind a pointer. A rollback and roll-forward rehearsal under live queries gave 0 errors.
+  - `atlas:smoke` passes **29/29**.
+- **Still open (your call):** running the app in the cluster's region; a dedicated cluster with Search Nodes; re-measuring at 15,000 SKUs.
+
+### Limitations — read before presenting
+- Atlas mode has been validated end to end on one cluster (see above). RAG generation with a real LLM has **not** been validated.
+- The simulated embedder depends partly on profile `semanticHints`. Without them, Masters scores drop to hit@1 6/7 and P@5 0.80. Its results show that the retrieval *pipeline* works; they do not measure semantic quality. Real-model quality must be measured with Voyage on Atlas.
+- The mock lexical scorer approximates BM25, phrase, prefix, and synonyms. Atlas scores and orderings will differ. Fuzzy matching is only in Atlas mode.
+- Facet counts use standard (non drill-sideways) faceting: once you select a value, other values of that same facet disappear.
+- The evaluation set is small and synthetic. A 700- or 15,000-SKU synthetic seed **does not prove production performance or relevance**.
+- Persona switching is a demo header, **not authentication**.
+- **To verify on first Atlas run:** that `$rankFusion` returns `scoreDetails.details[].inputPipelineName/rank` as used for the "retrieved via" labels (the results don't depend on it); that `binData` vectors index correctly with your driver version (PyMongo ≥ 4.10, Node driver ≥ 6.6); and that `$search` `sort` (browse mode, no query) is accepted together with the `facet` collector on your cluster version. If it isn't, drop `sort` for browse or sort with `$sort` inside the `docs` branch.
+- SAP integration is simulated: the `ZZ_*` field names are assumptions, and no SAP connection exists. RAG generation was only exercised with the template fallback and a stub LLM. No real LLM has been evaluated.
+
+## Production considerations — decisions to validate with the retailer
+
+1. **Upstream sync:** systems of record (ERP, PIM, pricing, accounts) and their update latency. Batch vs CDC (Kafka/Debezium, Atlas Stream Processing) into `products` and `offers` projections. Conflict and ownership rules per field. Atlas does not sync these systems automatically.
+2. **Identity and entitlement:** how license verification (state and DEA status, where relevant) maps to roles. Enforce it server-side from verified tokens. Consider separate API scopes or databases, field-level encryption, and audit logging for price access.
+3. **Pricing and inventory rules:** contract tiers, GPO pricing, price effective dates, allocation, the meaning of each quantity band, and whether "availability" may be shown before checkout. The demo's prices are random synthetic values.
+4. **Regulated attributes:** the authoritative sources for NDC, schedules, storage, and hazardous classifications. Exact identifiers and these attributes must never be inferred from vectors. Keep the clinical-intent guardrail and get compliance review of all copy.
+5. **Embeddings:** model choice and dimensions, cost, refresh on content change, re-embedding on model upgrades, multilingual needs, and whether Atlas automated embeddings (currently Preview) become an option once GA.
+6. **Relevance:** tune synonyms and boosts with real search logs. Consider hybrid fusion (`$rankFusion`) if the cluster version supports it. Add an offline evaluation set and A/B tests.
+7. **Scale and operations:** dedicated Search Nodes, index sizing for the full catalog with vectors (quantization), `numCandidates` tuning, query latency SLOs, backup, alerting, and environment separation.
+8. **Out of scope here:** checkout, order placement, EDI (850/855/856/810), returns, and clinical decision support.

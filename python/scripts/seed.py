@@ -1,0 +1,96 @@
+"""Seed MongoDB Atlas with synthetic catalog data generated from the selected retailer profile.
+
+Usage: uv run scripts/seed.py [--count 15000] [--profile masters-pharma] [--dry-run]
+"""
+import asyncio
+import os
+import sys
+import time
+
+from _common import arg, flag, writer_uri
+
+from catalog_demo.catalog import embed_products
+from catalog_demo.embed import create_embedder
+from catalog_demo.engines.atlas import db_name_for
+from catalog_demo.generate import generate_catalog
+from catalog_demo.pipelines import product_indexes, synonym_docs
+from catalog_demo.profile import load_profile
+from catalog_demo.schema import build_account_lists_json_schema, build_json_schema, build_offers_json_schema
+from catalog_demo.vectors import storage_format, to_stored_vectors
+
+
+async def main():
+    profile = load_profile(arg('profile', os.environ.get('PROFILE')))
+    count = int(arg('count', os.environ.get('SEED_COUNT') or str(profile['catalog']['defaultSeedCount'])))
+    t0 = time.monotonic()
+    g = generate_catalog(profile, count=count)
+    products, offers, account_lists = g['products'], g['offers'], g['accountLists']
+    print(f"Generated {g['stats']['generated']} products ({g['stats']['perCategory']}) and {len(offers)} account offers.")
+    embedder = create_embedder(profile)
+    print(f'Embedding with: {embedder.label}')
+    await embed_products(profile, embedder, products)
+    print(f'Embedded in {time.monotonic() - t0:.1f}s')
+    if flag('dry-run'):
+        print('Dry run: nothing written.')
+        return
+    uri = writer_uri()
+    if not uri:
+        sys.exit('MONGODB_URI is not set. Copy .env.example to .env (mock mode does not need seeding).')
+
+    from pymongo import AsyncMongoClient
+    from pymongo.errors import OperationFailure
+    client = AsyncMongoClient(uri, appname='catalog-discovery-seed')
+    to_stored_vectors(products)
+    print(f'Embedding storage: {storage_format()}')
+    db = client[db_name_for(profile, os.environ)]
+    try:
+        existing = set(await db.list_collection_names())
+
+        async def ensure_validated(name, validator):
+            if name in existing:
+                await db.command({'collMod': name, 'validator': validator, 'validationLevel': 'strict', 'validationAction': 'error'})
+            else:
+                await db.create_collection(name, validator=validator, validationLevel='strict', validationAction='error')
+
+        offers_name = (profile.get('accountData') or {}).get('collection') or 'offers'
+        await ensure_validated('products', build_json_schema(profile))
+        await ensure_validated(offers_name, build_offers_json_schema(profile))
+        await ensure_validated('account_lists', build_account_lists_json_schema(profile))
+
+        await db.products.delete_many({'retailerId': profile['id']})
+        await db[offers_name].delete_many({})
+        await db.synonyms.delete_many({})
+        for i in range(0, len(products), 1000):
+            await db.products.insert_many(products[i:i + 1000], ordered=False)
+        for i in range(0, len(offers), 5000):
+            await db[offers_name].insert_many(offers[i:i + 5000], ordered=False)
+        await db.account_lists.delete_many({})
+        if account_lists:
+            await db.account_lists.insert_many(account_lists)
+        await db.account_lists.create_index([('accountId', 1), ('type', 1)], unique=True, name='account_type')
+        syn = synonym_docs(profile)
+        if syn:
+            await db.synonyms.insert_many(syn)
+
+        # _id is the SKU, so no separate sku index (it would duplicate the built-in _id index).
+        current = [i['name'] for i in await (await db.products.list_indexes()).to_list()]
+        for old in ['sku_unique', 'productId']:
+            if old in current:
+                await db.products.drop_index(old)
+        from pymongo import IndexModel
+        await db.products.create_indexes([IndexModel(list(i['key'].items()), **{k: v for k, v in i.items() if k != 'key'})
+                                          for i in product_indexes(profile)])
+        await db[offers_name].create_index([('accountId', 1), ('sku', 1)], unique=True, name='account_sku')
+
+        # Show the validator protecting core fields.
+        try:
+            await db.products.insert_one({'_id': 'BAD-1', 'sku': 'not-a-sku', 'category': profile['categories'][0]['id'], 'name': 'Invalid demo record'})
+            print('WARNING: invalid document was accepted — check validator.')
+        except OperationFailure as e:
+            print(f"Validator check OK — invalid product rejected ({'DocumentValidationFailure' if e.code == 121 else e})." )
+        print(f'Seeded db "{db.name}" in {time.monotonic() - t0:.1f}s. Next: uv run scripts/create_indexes.py')
+    finally:
+        await client.close()
+
+
+asyncio.run(main())

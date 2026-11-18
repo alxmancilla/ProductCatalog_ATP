@@ -1,0 +1,498 @@
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const state = {
+  profile: null, status: null, persona: 'public', mode: 'smart', presenter: false,
+  q: '', category: '', filters: {}, page: 1, last: null, lastSku: null, lastFamily: null, categories: [],
+};
+
+async function api(path, params = {}) {
+  const u = new URL(path, location.origin);
+  for (const [k, v] of Object.entries(params)) {
+    if (Array.isArray(v)) v.forEach((x) => u.searchParams.append(k, x));
+    else if (v !== undefined && v !== '' && v !== null) u.searchParams.set(k, v);
+  }
+  const res = await fetch(u, { headers: { 'x-demo-persona': state.persona } });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.detail || body.error || `Request failed (${res.status})`);
+  return body;
+}
+const filterParams = () => Object.fromEntries(Object.entries(state.filters).map(([k, v]) => [`f.${k}`, v]));
+const catOf = (id) => state.profile.categories.find((c) => c.id === id);
+const catLabel = (id) => catOf(id)?.label || id;
+const restrictedLabels = () => state.profile.visibility.restrictedFields.map((f) => f.label).join(', ');
+const persona = () => state.profile.personas.find((p) => p.id === state.persona);
+const isAccount = () => !!persona()?.accountFields;
+
+function fmt(value, format, currency) {
+  if (value === undefined || value === null) return '—';
+  if (format === 'currency') return new Intl.NumberFormat(undefined, { style: 'currency', currency: currency || state.profile.catalog.currency }).format(value);
+  if (format === 'datetime') return new Date(value).toLocaleString();
+  if (format === 'date') return new Date(value).toLocaleDateString();
+  return String(value);
+}
+
+/* --------------------------- placeholder imagery --------------------------- */
+const ICONS = {
+  tablet: '<ellipse cx="40" cy="40" rx="22" ry="13" transform="rotate(-30 40 40)"/><line x1="29" y1="47" x2="51" y2="33" stroke="#fff" stroke-width="2"/>',
+  box: '<rect x="20" y="22" width="40" height="36" rx="3"/><rect x="26" y="30" width="28" height="8" fill="#fff" opacity=".7"/>',
+  vial: '<rect x="32" y="16" width="16" height="8" rx="2"/><rect x="29" y="24" width="22" height="40" rx="4"/><rect x="29" y="44" width="22" height="20" fill="#fff" opacity=".45"/>',
+  tube: '<path d="M26 18h28l-4 40H30z"/><rect x="34" y="58" width="12" height="8" rx="2"/>',
+  syringe: '<rect x="18" y="34" width="36" height="12" rx="2"/><rect x="54" y="38" width="12" height="4"/><rect x="10" y="30" width="8" height="20" rx="2"/><line x1="66" y1="40" x2="74" y2="40" stroke-width="2"/>',
+  tent: '<path d="M14 60 40 18 66 60z"/><path d="M40 60 40 34 50 60z" fill="#fff" opacity=".6"/>',
+  boot: '<path d="M26 18h16v26l20 8v10H22z"/>',
+  pack: '<rect x="24" y="20" width="32" height="42" rx="8"/><rect x="30" y="34" width="20" height="12" rx="3" fill="#fff" opacity=".6"/>',
+};
+function productImage(category, size = 'sm') {
+  const c = catOf(category);
+  const icon = ICONS[c?.icon] || ICONS.box;
+  return `<div class="pimg ${size}" role="img" aria-label="${esc(c?.label || 'Product')} placeholder image">
+    <svg viewBox="0 0 80 80" aria-hidden="true"><g fill="currentColor" stroke="currentColor">${icon}</g></svg><span>Image placeholder</span></div>`;
+}
+
+/* -------------------------------- favorites -------------------------------- */
+const favKey = () => `favorites:${state.profile.id}:${state.persona}`;
+const favorites = () => new Set(JSON.parse(localStorage.getItem(favKey()) || '[]'));
+function toggleFavorite(productId) {
+  const f = favorites();
+  f.has(productId) ? f.delete(productId) : f.add(productId);
+  localStorage.setItem(favKey(), JSON.stringify([...f]));
+}
+
+/* ---------------------------------- boot ---------------------------------- */
+async function boot() {
+  try {
+    [state.profile, state.status] = await Promise.all([api('/api/profile'), api('/api/status')]);
+  } catch (e) { $('#results').innerHTML = errorBox(`Could not load the demo: ${e.message}`); return; }
+  const p = state.profile;
+  document.title = `${p.retailer.name} · Catalog & Discovery Demo`;
+  $('#retailerName').textContent = p.retailer.name;
+  $('#tagline').textContent = p.retailer.tagline;
+  $('#disclaimer').textContent = p.retailer.disclaimer;
+  const sim = state.status.mode !== 'atlas';
+  $('#searchBadge').className = `badge ${sim ? 'sim' : 'live'}`;
+  $('#searchBadge').textContent = sim ? 'Demo data · simulated Atlas (mock mode)' : 'Live on MongoDB Atlas';
+  $('#vectorBadge').className = `badge ${state.status.embedder.simulated || sim ? 'sim' : 'live'}`;
+  $('#vectorBadge').textContent = `Semantic: ${state.status.vectorLabel}`;
+  $('#ragBadge').className = `badge ${state.status.ragSimulated ? 'sim' : 'live'}`;
+  $('#ragBadge').textContent = state.status.ragLabel;
+  $('#tabAsk').hidden = !p.rag?.enabled;
+  $('#reorderLabel').textContent = p.reorder?.label || 'Reorder list';
+  $('#personaSelect').innerHTML = p.personas.map((x) => `<option value="${esc(x.id)}">${esc(x.label)} — ${esc(x.roleLabel)}</option>`).join('');
+  $('#personaSelect').addEventListener('change', (e) => {
+    state.persona = e.target.value;
+    updateAccountUi();
+    run();
+    if ($('#detail').open && state.lastFamily) openFamily(state.lastFamily, state.lastSku);
+  });
+  $('#presenterToggle').addEventListener('change', (e) => setPresenter(e.target.checked));
+  $('#tabSmart').addEventListener('click', () => setMode('smart'));
+  $('#tabKeyword').addEventListener('click', () => setMode('keyword'));
+  $('#tabSemantic').addEventListener('click', () => setMode('semantic'));
+  $('#tabAsk').addEventListener('click', () => setMode('ask'));
+  $('#searchForm').addEventListener('submit', (e) => { e.preventDefault(); hideAc(); state.q = $('#q').value.trim(); state.page = 1; run(); });
+  $('#clearFilters').addEventListener('click', () => { state.filters = {}; state.page = 1; run(); });
+  $('#hoodBtn').addEventListener('click', () => openHood());
+  $('#reorderBtn').addEventListener('click', () => openReorder());
+  document.addEventListener('click', (e) => { if (e.target.matches('[data-close]')) e.target.closest('dialog').close(); });
+  setupAutocomplete();
+  updateAccountUi();
+  setMode('smart', false);
+  await loadCategories();
+  run();
+}
+
+function updateAccountUi() {
+  $('#reorderBtn').hidden = !(isAccount() && state.profile.reorder);
+}
+
+function setPresenter(on) {
+  state.presenter = on;
+  document.body.classList.toggle('presenter-on', on);
+  $('#modeTabs').hidden = !on;
+  $('#vectorBadge').hidden = !on;
+  $('#ragBadge').hidden = !on || !state.profile.rag?.enabled;
+  $('#hoodBtn').hidden = !on;
+  if (!on && state.mode !== 'smart') setMode('smart');
+  else if (state.last) renderResults(state.last);
+}
+
+function setMode(mode, rerun = true) {
+  state.mode = mode;
+  for (const [id, m] of [['#tabSmart', 'smart'], ['#tabKeyword', 'keyword'], ['#tabSemantic', 'semantic'], ['#tabAsk', 'ask']]) $(id).setAttribute('aria-selected', mode === m);
+  const ex = state.profile.discoveryExamples;
+  const ext = state.profile.sourceOfRecord?.externalId;
+  $('#q').placeholder = {
+    smart: `Search products, describe what you need, ask a question — or enter a SKU${ext ? ` / ${ext.label}` : ''} (e.g. ${ex.sku[0]})`,
+    keyword: `Keyword search: name, ingredient, brand, manufacturer… or an exact SKU like ${ex.sku[0]}`,
+    semantic: 'Describe product characteristics, e.g. packaging, presentation, handling…',
+    ask: 'Ask a question about product characteristics — answered only from catalog content, with SKU citations',
+  }[mode];
+  const chips = {
+    smart: [ex.keyword[0], ex.keyword[1], ex.semantic[0]?.query, state.profile.rag?.exampleQuestions?.[2], ex.sku[0]].filter(Boolean),
+    keyword: [...ex.keyword, ...ex.sku],
+    semantic: ex.semantic.map((s) => s.query),
+    ask: state.profile.rag?.exampleQuestions || [],
+  }[mode];
+  $('#examples').innerHTML = `<span class="muted">Try:</span> ` + chips.map((c) => `<button type="button" class="chip" data-q="${esc(c)}">${esc(c)}</button>`).join('');
+  $('#examples').querySelectorAll('.chip').forEach((b) => b.addEventListener('click', () => { $('#q').value = b.dataset.q; state.q = b.dataset.q; state.page = 1; run(); }));
+  if (rerun) { state.q = $('#q').value.trim(); run(); }
+}
+
+async function loadCategories() {
+  try {
+    const r = await api('/api/categories');
+    state.categories = r.items;
+  } catch { state.categories = state.profile.categories.map((c) => ({ ...c, count: null })); }
+  renderCategories();
+}
+function renderCategories() {
+  const all = state.categories.reduce((s, c) => s + (c.count || 0), 0);
+  const item = (id, label, count) => `<li><button type="button" class="cat ${state.category === id ? 'active' : ''}" data-cat="${esc(id)}" aria-pressed="${state.category === id}">
+    <span>${esc(label)}</span><span class="count">${count ?? ''}</span></button></li>`;
+  $('#categoryList').innerHTML = item('', 'All products', all) + state.categories.map((c) => item(c.id, c.label, c.count)).join('');
+  $('#categoryList').querySelectorAll('.cat').forEach((b) => b.addEventListener('click', () => { state.category = b.dataset.cat; state.filters = {}; state.page = 1; renderCategories(); run(); }));
+}
+
+/* --------------------------------- search --------------------------------- */
+let runId = 0;
+async function run() {
+  const id = ++runId;
+  $('#results').setAttribute('aria-busy', 'true');
+  $('#results').innerHTML = Array.from({ length: 6 }, () => '<div class="card skeleton" aria-hidden="true"></div>').join('');
+  for (const s of ['#notice', '#pager', '#suggestions']) $(s).innerHTML = '';
+  $('#answer').innerHTML = state.q && (state.mode === 'ask' || (state.mode === 'smart' && /\?\s*$/.test(state.q))) ? '<div class="answer"><p class="muted">Finding catalog content and preparing an answer…</p></div>' : '';
+  try {
+    const params = { q: state.q, category: state.category, page: state.page, ...filterParams() };
+    let r;
+    if (state.mode === 'smart') r = await api('/api/find', params);
+    else if ((state.mode === 'semantic' || state.mode === 'ask') && state.q) {
+      const [x, browse] = await Promise.all([api(state.mode === 'ask' ? '/api/ask' : '/api/semantic', params), api('/api/search', { category: state.category, ...filterParams() })]);
+      r = { ...x, facets: browse.facets };
+    } else r = await api('/api/search', params);
+    if (id !== runId) return;
+    state.last = r;
+    renderAccess(r.access);
+    renderFacets(r.kind === 'identifier' ? [] : r.facets || []);
+    renderResults(r);
+  } catch (e) {
+    if (id !== runId) return;
+    $('#answer').innerHTML = '';
+    $('#results').innerHTML = errorBox(e.message);
+  } finally { if (id === runId) $('#results').setAttribute('aria-busy', 'false'); }
+}
+
+function renderAccess(access) {
+  if (!access) return;
+  $('#accessBanner').className = `banner ${access.restrictedFieldsVisible ? 'ok' : 'locked'}`;
+  $('#accessBanner').innerHTML = access.restrictedFieldsVisible
+    ? `Signed in as <strong>${esc(access.persona.label)}</strong> (${esc(access.persona.roleLabel)}) — your prices and availability are shown.`
+    : `<strong>${esc(access.persona.label)}</strong> — ${esc(restrictedLabels())} are shown to verified accounts only.`;
+}
+
+function renderFacets(facets) {
+  const vf = new Set(state.profile.vectorFilterFields);
+  const semantic = state.mode === 'semantic' && state.q;
+  const html = facets.filter((f) => f.key !== 'category' && f.buckets.length).map((f) => {
+    const disabled = semantic && !vf.has(f.path);
+    return `<fieldset class="facet" ${disabled ? 'disabled' : ''}><legend>${esc(f.label)}${disabled ? ' <small class="muted">(not a vector pre-filter)</small>' : ''}</legend>
+      ${f.buckets.slice(0, 10).map((b) => {
+        const checked = state.filters[f.path]?.includes(b.value);
+        return `<label class="facet-opt"><input type="checkbox" data-path="${esc(f.path)}" value="${esc(b.value)}" ${checked ? 'checked' : ''}/> <span>${esc(b.value)}</span><span class="count">${b.count}</span></label>`;
+      }).join('')}</fieldset>`;
+  }).join('');
+  $('#facets').innerHTML = html || '<p class="muted small">Choose a category to see filters for that product type.</p>';
+  $('#facets').querySelectorAll('input[type=checkbox]').forEach((cb) => cb.addEventListener('change', () => {
+    const { path } = cb.dataset; const cur = new Set(state.filters[path] || []);
+    cb.checked ? cur.add(cb.value) : cur.delete(cb.value);
+    if (cur.size) state.filters[path] = [...cur]; else delete state.filters[path];
+    state.page = 1; run();
+  }));
+}
+
+function activeFilterChips() {
+  const chips = [];
+  if (state.category) chips.push({ label: `Category: ${catLabel(state.category)}`, path: 'category' });
+  for (const [p, vals] of Object.entries(state.filters)) for (const v of vals) chips.push({ label: v, path: p, value: v });
+  return chips.map((c) => `<button type="button" class="pill removable" data-rm-path="${esc(c.path)}" data-rm-value="${esc(c.value ?? '')}" aria-label="Remove filter ${esc(c.label)}">${esc(c.label)} ✕</button>`).join('');
+}
+
+function bindRemovableChips(root) {
+  root.querySelectorAll('[data-rm-path]').forEach((b) => b.addEventListener('click', () => {
+    const { rmPath, rmValue } = b.dataset;
+    if (rmPath === 'category') { state.category = ''; renderCategories(); }
+    else {
+      state.filters[rmPath] = (state.filters[rmPath] || []).filter((v) => v !== rmValue);
+      if (!state.filters[rmPath].length) delete state.filters[rmPath];
+    }
+    state.page = 1; run();
+  }));
+}
+
+function renderSuggestions(r) {
+  const s = r.suggestions || [];
+  const relax = r.relaxFilters || [];
+  if (!s.length && !relax.length) return;
+  $('#suggestions').innerHTML = `${s.length ? `<span class="muted small">Narrow down:</span> ${s.map((x, i) => `<button type="button" class="chip suggest" data-i="${i}" title="${esc(x.reason)}">+ ${esc(x.facetLabel)}: ${esc(x.label)} <span class="count">${x.count}</span></button>`).join('')}` : ''}
+    ${relax.length ? `<span class="muted small">Or remove:</span> ${relax.map((x) => x.values.map((v) => `<button type="button" class="chip" data-rm-path="${esc(x.path)}" data-rm-value="${esc(v)}">✕ ${esc(v)}</button>`).join('')).join('')}` : ''}`;
+  $('#suggestions').querySelectorAll('.suggest').forEach((b) => b.addEventListener('click', () => {
+    const x = s[Number(b.dataset.i)];
+    if (x.path === 'category') { state.category = x.value; state.filters = {}; renderCategories(); }
+    else state.filters[x.path] = [...new Set([...(state.filters[x.path] || []), x.value])];
+    state.page = 1; run();
+  }));
+  bindRemovableChips($('#suggestions'));
+}
+
+function headerText(r) {
+  if (r.kind === 'identifier') return `Exact match for “${esc(r.query)}”`;
+  if (r.kind === 'rag') return `Answer for “${esc(r.query || state.q)}”`;
+  if (r.kind === 'semantic') return `Closest matches for “${esc(r.query || '')}”`;
+  if (r.kind === 'hybrid') return `Results for “${esc(r.query)}”`;
+  return state.q ? `Results for “${esc(state.q)}”` : esc(state.category ? catLabel(state.category) : 'All products');
+}
+
+function renderResults(r) {
+  const fam = r.familyTotal !== undefined;
+  const count = fam
+    ? `${r.familyTotal.toLocaleString()}${r.familyTotalIsLowerBound ? '+' : ''} products · ${r.total.toLocaleString()}${r.totalIsLowerBound ? '+' : ''} SKUs`
+    : `${(r.total ?? 0).toLocaleString()}${r.totalIsLowerBound ? '+' : ''} ${r.kind === 'identifier' ? 'SKU' : 'products'}`;
+  const plan = r.debug?.plan || r.debug?.retrieval?.plan;
+  const tech = state.presenter
+    ? `${r.strategy ? `<span class="pill tech">${esc(r.strategy.label)}</span>` : ''}${plan ? `<span class="pill tech" title="${esc(plan.reason)}">Vector: ${plan.exact ? 'exact (ENN)' : `ANN · ${plan.candidateFactor}×`}</span>` : ''}${r.ms !== undefined ? `<span class="pill tech">${r.ms} ms</span>` : ''}`
+    : '';
+  $('#resultHeader').innerHTML = `<h2>${headerText(r)}</h2><p class="muted">${count} ${activeFilterChips()} ${tech}</p>`;
+  bindRemovableChips($('#resultHeader'));
+  renderSuggestions(r);
+  if (r.note) $('#notice').innerHTML = `<div class="notice ${r.blocked ? 'warn' : r.kind === 'identifier' ? 'info' : ['semantic', 'rag', 'hybrid'].includes(r.kind) ? 'caution' : ''}">${esc(r.note)}</div>`;
+  $('#answer').innerHTML = r.kind === 'rag' && r.answer ? renderAnswer(r) : '';
+  $('#answer').querySelectorAll('[data-cite]').forEach((b) => b.addEventListener('click', () => openBySku(b.dataset.cite)));
+  if (!r.items?.length) {
+    $('#results').innerHTML = r.blocked ? '' : `<div class="empty"><h3>No matching products</h3><p>Try fewer words, remove a filter, or describe what you need in your own words.</p></div>`;
+    return;
+  }
+  $('#results').innerHTML = r.items.map(card).join('');
+  $('#results').querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openFamily(b.dataset.open, b.dataset.sku)));
+  $('#results').querySelectorAll('[data-fav]').forEach((b) => b.addEventListener('click', () => { toggleFavorite(b.dataset.fav); b.setAttribute('aria-pressed', favorites().has(b.dataset.fav)); b.textContent = favorites().has(b.dataset.fav) ? '★' : '☆'; }));
+  const totalPages = Math.ceil((fam ? r.familyTotal : r.total) / 24);
+  if ((r.kind === 'keyword') && totalPages > 1) {
+    $('#pager').innerHTML = `<button type="button" class="link" ${state.page <= 1 ? 'disabled' : ''} data-p="-1">← Previous</button><span>Page ${state.page} of ${totalPages}</span><button type="button" class="link" ${state.page >= totalPages ? 'disabled' : ''} data-p="1">Next →</button>`;
+    $('#pager').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { state.page += Number(b.dataset.p); run(); $('#main').focus(); }));
+  }
+}
+
+function priceLine(item) {
+  if (item.account) {
+    const show = item.restricted.filter((f) => f.visible && item.account[f.key] !== undefined && ['price', 'inventoryStatus'].includes(f.key));
+    return `<dl class="acct">${show.map((f) => `<div><dt>${esc(f.label)}</dt><dd class="${f.key === 'inventoryStatus' ? `stock ${stockClass(item.account[f.key])}` : ''}">${esc(fmt(item.account[f.key], f.format, item.account.currency))}</dd></div>`).join('')}</dl>`;
+  }
+  return `<p class="locked-line">🔒 Sign in as a verified account to see ${esc(restrictedLabels().toLowerCase())}</p>`;
+}
+const stockClass = (v) => (/in stock|ready/i.test(v) ? 'ok' : /limited|ships/i.test(v) ? 'mid' : 'bad');
+
+function card(item) {
+  const a = item.attributes || {};
+  const keyAttrs = [a.dosageForm, a.presentation, a.supplyType, a.netContents].filter(Boolean).slice(0, 2);
+  const variants = item.variantCount > 1
+    ? `<p class="variants">${item.variantCount} options${item.variantManufacturers?.length > 1 ? ` · ${item.variantManufacturers.length} manufacturers` : ''}</p>`
+    : `<p class="variants">${esc(a.packageDescription || a.packSize || '')}</p>`;
+  const why = item.why && state.presenter ? `<div class="why"><div class="sim-bar" title="vectorSearchScore"><span style="width:${Math.round(item.why.similarity * 100)}%"></span></div>
+      <p><strong>Why it matched:</strong> similarity ${item.why.similarity.toFixed(3)}${item.why.matchedTerms.length ? ` · shared terms: ${item.why.matchedTerms.map(esc).join(', ')}` : ''}</p></div>` : '';
+  const isFav = favorites().has(item.productId);
+  return `<article class="card">
+    <div class="card-media">${productImage(item.category)}
+      ${isAccount() ? `<button type="button" class="fav" data-fav="${esc(item.productId)}" aria-pressed="${isFav}" aria-label="Save to favorites">${isFav ? '★' : '☆'}</button>` : ''}</div>
+    <div class="card-top"><span class="cat-tag">${esc(catLabel(item.category))}</span>${state.presenter ? `<span class="sku">${esc(item.sku)}</span>` : ''}</div>
+    <h3><button type="button" class="title-btn" data-open="${esc(item.productId)}" data-sku="${esc(item.sku)}">${esc(item.title || item.name)}</button></h3>
+    ${variants}
+    <div class="attrs">${keyAttrs.map((x) => `<span class="pill">${esc(x)}</span>`).join('')}${(item.handlingFlags || []).slice(0, 3).map((f) => `<span class="pill flag">${esc(f)}</span>`).join('')}</div>
+    ${why}
+    ${priceLine(item)}
+    ${item.retrievedVia && state.presenter ? `<p class="muted tiny">Retrieved via ${item.retrievedVia.map(esc).join(' + ')}</p>` : ''}
+  </article>`;
+}
+
+function renderAnswer(r) {
+  const sku = new Set(r.citations);
+  const body = esc(r.answer).replace(/\[([A-Z0-9]{2,6}-\d{5,6})\]/g, (m, s) => sku.has(s)
+    ? `<button type="button" class="cite" data-cite="${s}">${s}</button>`
+    : `<span class="cite bad" title="Not in the retrieved catalog excerpts">${s} ⚠</span>`);
+  return `<section class="answer" aria-label="Answer from catalog content">
+    <div class="answer-head"><strong>${esc(state.profile.rag?.assistantName || 'Assistant')}</strong>
+      <span class="badge ${r.generation.simulated ? 'sim' : 'live'}">${esc(r.generation.simulated ? 'Template answer (no LLM configured)' : r.generation.provider)}</span>
+      ${state.presenter ? `<span class="muted tiny">retrieval ${r.timings.retrievalMs} ms · generation ${r.timings.generationMs} ms</span>` : ''}</div>
+    <div class="answer-body">${body.replace(/\n/g, '<br>')}</div>
+    ${r.unsupportedCitations.length ? `<p class="notice warn">The answer referenced ${r.unsupportedCitations.map(esc).join(', ')}, which were not in the retrieved catalog content. Treat those as unsupported.</p>` : ''}
+    <p class="muted tiny">Based on ${r.items.length} catalog items shown below · ${r.citations.length} cited.</p>
+  </section>`;
+}
+
+/* ------------------------------ family page ------------------------------ */
+async function openBySku(sku) {
+  try {
+    const r = await api(`/api/products/${encodeURIComponent(sku)}`);
+    openFamily(r.product.productId, r.product.sku);
+  } catch (e) { alert(e.message); }
+}
+
+async function openFamily(productId, sku) {
+  state.lastFamily = productId;
+  const dlg = $('#detail');
+  $('#detailBody').innerHTML = '<p class="muted">Loading product…</p>';
+  if (!dlg.open) dlg.showModal();
+  try {
+    const f = await api(`/api/families/${encodeURIComponent(productId)}`, { sku });
+    renderFamily(f, f.selectedSku);
+  } catch (e) {
+    $('#detailBody').innerHTML = `<div class="dialog-head"><h2 id="detailTitle">Product</h2><button class="close" data-close aria-label="Close">×</button></div>${errorBox(e.message)}`;
+  }
+}
+
+const axisValue = (v, key) => key.split('.').reduce((o, k) => o?.[k], v);
+
+function renderFamily(f, selectedSku, tab = 'details') {
+  state.lastSku = selectedSku;
+  const v = f.variants.find((x) => x.sku === selectedSku) || f.variants[0];
+  const ext = state.profile.sourceOfRecord?.externalId;
+  const table = (rows) => `<table class="kv"><tbody>${rows.filter(([, val]) => val !== undefined && val !== '').map(([k, val]) => `<tr><th scope="row">${esc(k)}</th><td>${esc(val)}</td></tr>`).join('')}</tbody></table>`;
+  const selectors = f.axes.map((ax) => `<label class="axis"><span>${esc(ax.label)}</span>
+      <select data-axis="${esc(ax.key)}">${ax.values.map((val) => {
+        const match = f.variants.some((x) => axisValue(x, ax.key) === val);
+        return `<option value="${esc(val)}" ${axisValue(v, ax.key) === val ? 'selected' : ''} ${match ? '' : 'disabled'}>${esc(val)}</option>`;
+      }).join('')}</select></label>`).join('');
+  const alternatives = f.inStockAlternatives.filter((s) => s !== v.sku && v.account && !/in stock|ready/i.test(v.account.inventoryStatus || ''));
+  const restricted = `<section class="buy-box">
+      ${v.account
+        ? `<div class="price">${esc(fmt(v.account.price, 'currency', v.account.currency))}<small> your price</small></div>
+           <p class="stock ${stockClass(v.account.inventoryStatus)}">${esc(v.account.inventoryStatus)}${v.account.quantityBand ? ` · ${esc(v.account.quantityBand)} on hand` : ''}</p>
+           ${v.account.effectiveAt ? `<p class="muted tiny">As of ${esc(fmt(v.account.effectiveAt, 'datetime'))}</p>` : ''}`
+        : `<p class="locked-line">🔒 ${esc(restrictedLabels())} are visible to verified accounts only.</p>`}
+      ${f.ordering ? `<button type="button" class="primary" disabled aria-describedby="orderReason">${esc(f.ordering.label)}</button><p id="orderReason" class="muted tiny">${esc(f.ordering.disabledReason)}</p>` : ''}
+      ${alternatives.length ? `<div class="alts"><p class="small"><strong>In stock in other options:</strong></p>${alternatives.slice(0, 4).map((s) => {
+        const alt = f.variants.find((x) => x.sku === s);
+        return `<button type="button" class="chip" data-pick="${esc(s)}">${esc(alt.attributes.packageDescription || alt.attributes.packSize || alt.attributes.netContents || alt.sku)} · ${esc(alt.manufacturer)}</button>`;
+      }).join('')}<p class="muted tiny">Same product, different pack or manufacturer — not a therapeutic substitute.</p></div>` : ''}
+    </section>`;
+  const details = `
+      <div class="cols">
+        <section><h3>Selected option</h3>${table([['SKU', v.sku], ...(ext ? [[ext.label, v[ext.field]?.replace(/^0+/, '')]] : []), ['Manufacturer', v.manufacturer], ['Brand / generic', v.brandGenericDesignation], ['Active ingredient', v.activeIngredient], ['Handling', (v.handlingFlags || []).join(', ')]])}</section>
+        <section><h3>${esc(f.categoryLabel)} attributes</h3>${table(f.attributeDefs.map((d) => [d.label, v.attributes?.[d.key]]))}</section>
+      </div>
+      <p class="muted small">${esc(v.description)}</p>`;
+  const optionsTable = `<table class="kv variants-table"><thead><tr><th>SKU</th>${f.axes.map((a) => `<th>${esc(a.label)}</th>`).join('')}${v.account ? '<th>Your price</th><th>Availability</th>' : ''}</tr></thead><tbody>
+      ${f.variants.map((x) => `<tr class="${x.sku === v.sku ? 'sel' : ''}"><td><button type="button" class="link" data-pick="${esc(x.sku)}">${esc(x.sku)}</button></td>${f.axes.map((a) => `<td>${esc(axisValue(x, a.key))}</td>`).join('')}${x.account ? `<td>${esc(fmt(x.account.price, 'currency', x.account.currency))}</td><td class="stock ${stockClass(x.account.inventoryStatus)}">${esc(x.account.inventoryStatus)}</td>` : ''}</tr>`).join('')}
+    </tbody></table>`;
+  const documents = `<ul class="docs">${f.documents.map((d) => `<li><span class="doc-icon" aria-hidden="true">📄</span> ${esc(d)} <span class="muted tiny">(sample — not available in demo)</span></li>`).join('')}</ul>
+      <p class="muted small">In production these come from the PIM/DAM and regulatory content sources.</p>`;
+  const provenance = `<p class="muted small">${Object.values(v.sources || {}).map((s) => `${esc(s.system)}${s.materialNumber ? ` · material ${esc(s.materialNumber)} · plant ${esc(s.plant)} · sales org ${esc(s.salesOrg)}` : ''}${s.syncedAt ? ` · synced ${esc(new Date(s.syncedAt).toLocaleString())}` : ''}`).join(' · ')}</p>`;
+  const tabs = [['details', 'Details'], ['options', `All options (${f.variants.length})`], ['documents', 'Documents']];
+  $('#detailBody').innerHTML = `
+    <div class="dialog-head"><div class="fam-head">${productImage(f.category, 'lg')}<div><p class="cat-tag">${esc(f.categoryLabel)}</p><h2 id="detailTitle">${esc(f.title)}</h2>
+      <p class="muted small">${f.variants.length} option${f.variants.length > 1 ? 's' : ''} · ${new Set(f.variants.map((x) => x.manufacturer)).size} manufacturer(s)</p></div></div>
+      <button class="close" data-close aria-label="Close">×</button></div>
+    <div class="fam-grid">
+      <div>${selectors ? `<div class="axes">${selectors}</div>` : ''}
+        <div class="tabs small" role="tablist">${tabs.map(([id, label]) => `<button role="tab" data-tab="${id}" aria-selected="${tab === id}">${esc(label)}</button>`).join('')}</div>
+        <div class="tab-body">${{ details, options: optionsTable, documents }[tab]}</div>
+        <section><h3 class="small">Provenance</h3>${provenance}</section>
+      </div>
+      ${restricted}
+    </div>
+    ${state.presenter ? '<div class="actions"><button type="button" class="link" id="showDoc">Show document, indexes &amp; query →</button></div>' : ''}`;
+  $('#detailBody').querySelectorAll('select[data-axis]').forEach((sel) => sel.addEventListener('change', () => {
+    const wanted = Object.fromEntries([...$('#detailBody').querySelectorAll('select[data-axis]')].map((s) => [s.dataset.axis, s.value]));
+    const changed = sel.dataset.axis;
+    const score = (x) => Object.entries(wanted).reduce((n, [k, val]) => n + (axisValue(x, k) === val ? (k === changed ? 100 : 1) : 0), 0);
+    const best = [...f.variants].sort((a, b) => score(b) - score(a))[0];
+    renderFamily(f, best.sku, tab);
+  }));
+  $('#detailBody').querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => renderFamily(f, b.dataset.pick, tab)));
+  $('#detailBody').querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => renderFamily(f, v.sku, b.dataset.tab)));
+  $('#showDoc')?.addEventListener('click', () => openHood(v.sku));
+}
+
+/* ------------------------------- reorder list ------------------------------- */
+async function openReorder() {
+  const dlg = $('#reorder');
+  $('#reorderBody').innerHTML = '<p class="muted">Loading…</p>';
+  if (!dlg.open) dlg.showModal();
+  try {
+    const r = await api('/api/reorder');
+    const favIds = favorites();
+    const head = `<div class="dialog-head"><h2 id="reorderTitle">${esc(r.label || 'Reorder list')}</h2><button class="close" data-close aria-label="Close">×</button></div>`;
+    if (!r.available) { $('#reorderBody').innerHTML = `${head}<p>${esc(r.note)}</p>`; return; }
+    const rows = r.items.map((p) => `<tr>
+        <td><button type="button" class="link" data-open="${esc(p.productId)}" data-sku="${esc(p.sku)}">${esc(p.title || p.name)}</button><div class="muted tiny">${esc(p.sku)} · ${esc(p.attributes.packageDescription || p.attributes.packSize || '')} · ${esc(p.manufacturer)}</div></td>
+        <td>${esc(fmt(p.history.lastOrderedAt, 'date'))}</td><td>${p.history.lastQuantity}</td><td>${p.history.timesOrdered}×</td>
+        <td>${esc(fmt(p.account?.price, 'currency', p.account?.currency))}</td>
+        <td class="stock ${stockClass(p.account?.inventoryStatus || '')}">${esc(p.account?.inventoryStatus || '—')}</td>
+        <td><button type="button" class="primary small" disabled title="${esc(state.profile.ordering?.disabledReason || '')}">${esc(state.profile.ordering?.label || 'Add')}</button></td></tr>`).join('');
+    $('#reorderBody').innerHTML = `${head}
+      <p class="muted small">Account ${esc(r.accountId)} · ${esc(r.source)} · prices and availability are account-specific (synthetic).</p>
+      <table class="kv reorder-table"><thead><tr><th>Product</th><th>Last ordered</th><th>Last qty</th><th>Frequency</th><th>Your price</th><th>Availability</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+      ${favIds.size ? `<p class="small"><strong>Favorites saved in this browser:</strong> ${favIds.size}. <span class="muted">(Demo: stored locally; production would store them per account.)</span></p>` : ''}`;
+    $('#reorderBody').querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => { dlg.close(); openFamily(b.dataset.open, b.dataset.sku); }));
+  } catch (e) { $('#reorderBody').innerHTML = errorBox(e.message); }
+}
+
+/* ----------------------------- under the hood ----------------------------- */
+async function openHood(sku = state.lastSku || state.last?.items?.[0]?.sku) {
+  const dlg = $('#hood');
+  $('#hoodPre').textContent = 'Loading…';
+  if (!dlg.open) dlg.showModal();
+  try {
+    const r = await api('/api/under-the-hood', { sku });
+    const tabs = {
+      'Last query': state.last?.debug || { note: 'Run a search first.' },
+      'Product document': r.document || { note: 'Select a product first.' },
+      'Embedding input text': r.embeddingText || '—',
+      'Atlas Search index': r.indexes.search,
+      'Vector Search index': r.indexes.vector,
+      'Schema validator': r.validator,
+      'Engine status': { ...r.status, stats: r.stats, embeddingStorage: r.embeddingStorage, hybrid: r.hybrid },
+    };
+    $('#hoodTabs').innerHTML = Object.keys(tabs).map((k, i) => `<button role="tab" aria-selected="${i === 0}" data-k="${esc(k)}">${esc(k)}</button>`).join('');
+    const show = (k) => {
+      $('#hoodTabs').querySelectorAll('button').forEach((b) => b.setAttribute('aria-selected', b.dataset.k === k));
+      $('#hoodPre').textContent = typeof tabs[k] === 'string' ? tabs[k] : JSON.stringify(tabs[k], null, 2);
+    };
+    $('#hoodTabs').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => show(b.dataset.k)));
+    show(sku && r.document ? 'Product document' : 'Last query');
+  } catch (e) { $('#hoodPre').textContent = `Error: ${e.message}`; }
+}
+
+/* ------------------------------ autocomplete ------------------------------ */
+function hideAc() { $('#acList').hidden = true; $('#q').setAttribute('aria-expanded', 'false'); }
+function setupAutocomplete() {
+  let t, active = -1;
+  const input = $('#q'), list = $('#acList');
+  input.addEventListener('input', () => {
+    clearTimeout(t);
+    if (!['smart', 'keyword'].includes(state.mode) || input.value.trim().length < 2) return hideAc();
+    t = setTimeout(async () => {
+      try {
+        const r = await api('/api/autocomplete', { q: input.value });
+        active = -1;
+        if (!r.items.length) return hideAc();
+        list.innerHTML = r.items.map((i, n) => `<li role="option" id="ac${n}" data-sku="${esc(i.sku)}"><span>${esc(i.name)}</span><small>${esc(catLabel(i.category))} · ${esc(i.sku)}</small></li>`).join('');
+        list.hidden = false; input.setAttribute('aria-expanded', 'true');
+        list.querySelectorAll('li').forEach((li) => li.addEventListener('mousedown', (e) => { e.preventDefault(); hideAc(); openBySku(li.dataset.sku); }));
+      } catch { hideAc(); }
+    }, 150);
+  });
+  input.addEventListener('keydown', (e) => {
+    const items = [...list.querySelectorAll('li')];
+    if (list.hidden || !items.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      active = (active + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      items.forEach((li, i) => li.setAttribute('aria-selected', i === active));
+      input.setAttribute('aria-activedescendant', items[active].id);
+    } else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); hideAc(); openBySku(items[active].dataset.sku); }
+    else if (e.key === 'Escape') hideAc();
+  });
+  input.addEventListener('blur', () => setTimeout(hideAc, 100));
+}
+
+const errorBox = (msg) => `<div class="notice warn" role="alert"><strong>Something went wrong.</strong> ${esc(msg)}</div>`;
+boot();

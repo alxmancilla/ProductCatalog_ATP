@@ -1,0 +1,192 @@
+"""
+Read-only demo HTTP API + static frontend (the unchanged ../public folder), on FastAPI.
+Same endpoints and JSON shapes as the Node.js server, so public/app.js works as-is.
+
+Run:  uv run python -m catalog_demo.server     (or: uv run uvicorn catalog_demo.server:app)
+"""
+from __future__ import annotations
+
+import os
+import traceback
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Mapping
+from urllib.parse import unquote
+
+from fastapi import FastAPI, Request
+from fastapi.responses import Response
+
+from .catalog import CatalogService, create_catalog_service
+from .env import PUBLIC_DIR, load_env_file
+from .experience import Experience, create_experience
+from .jsutil import dumps
+from .profile import facet_fields_for, load_profile, public_profile
+from .rag import Rag, create_generator, create_rag
+
+STATIC_TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml'}
+
+
+@dataclass
+class Context:
+    profile: dict
+    svc: CatalogService
+    rag: Rag
+    ux: Experience
+    allowed_filter_paths: set
+
+
+async def create_context(env: Mapping[str, str] | None = None) -> Context:
+    env = os.environ if env is None else env
+    profile = load_profile(env.get('PROFILE'))
+    svc = await create_catalog_service(profile, env)
+    rag = create_rag(profile, svc, create_generator(env))
+    svc.set_status(ragLabel=rag.label, ragSimulated=rag.simulated)
+    ux = create_experience(profile, svc, rag)
+    allowed = {f['path'] for c in profile['categories'] for f in facet_fields_for(profile, c['id'])}
+    return Context(profile, svc, rag, ux, allowed)
+
+
+def send(code: int, body) -> Response:
+    return Response(dumps(body), status_code=code, media_type='application/json', headers={'cache-control': 'no-store'})
+
+
+def _parse(ctx: Context, request: Request) -> dict:
+    qp = request.query_params
+    filters: dict[str, list[str]] = {}
+    for k, v in qp.multi_items():
+        if not k.startswith('f.'):
+            continue
+        path = k[2:]
+        if path not in ctx.allowed_filter_paths or path == 'category':
+            continue  # only profile-defined facets are filterable
+        filters.setdefault(path, []).append(v)
+    try:
+        page = max(1, int(qp.get('page') or 1))
+    except ValueError:
+        page = 1
+    return {'q': qp.get('q') or '', 'category': qp.get('category') or None, 'filters': filters, 'page': page}
+
+
+def build_app(ctx: Context | None = None, env: Mapping[str, str] | None = None) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        if getattr(app.state, 'ctx', None) is None:
+            if env is None:
+                load_env_file()
+            app.state.ctx = await create_context(env)
+            s = app.state.ctx.svc.status
+            print(f"\n{s['retailer']} catalog demo (Python)\n  data mode: {s['mode']} | search: {s['searchLabel']}\n"
+                  f"  vector:    {s['vectorLabel']}\n  rag:       {s['ragLabel']}\n", flush=True)
+        yield
+        await app.state.ctx.svc.engine.close()
+
+    app = FastAPI(title='Catalog discovery demo', lifespan=lifespan, docs_url='/api/docs', openapi_url='/api/openapi.json')
+    app.state.ctx = ctx
+
+    @app.middleware('http')
+    async def guard(request: Request, call_next):
+        if request.method != 'GET':
+            return send(405, {'error': 'Read-only demo API'})
+        try:
+            return await call_next(request)
+        except Exception as err:  # noqa: BLE001
+            traceback.print_exc()
+            return send(500, {'error': 'The catalog service hit an error. Check the server log.', 'detail': str(err)})
+
+    def c(request: Request) -> Context:
+        return request.app.state.ctx
+
+    def persona(request: Request) -> str | None:
+        return request.headers.get('x-demo-persona') or request.query_params.get('persona') or None
+
+    @app.get('/api/profile')
+    async def profile_(request: Request):
+        return send(200, public_profile(c(request).profile))
+
+    @app.get('/api/status')
+    async def status(request: Request):
+        return send(200, c(request).svc.status)
+
+    @app.get('/api/categories')
+    async def categories(request: Request):
+        return send(200, await c(request).svc.categories())
+
+    @app.get('/api/search')
+    async def search(request: Request):
+        ctx = c(request)
+        return send(200, await ctx.svc.search(**_parse(ctx, request), persona_id=persona(request)))
+
+    @app.get('/api/autocomplete')
+    async def autocomplete(request: Request):
+        return send(200, await c(request).svc.autocomplete(request.query_params.get('q') or ''))
+
+    @app.get('/api/find')
+    async def find(request: Request):
+        ctx = c(request)
+        return send(200, await ctx.ux.find(**_parse(ctx, request), persona_id=persona(request)))
+
+    @app.get('/api/reorder')
+    async def reorder(request: Request):
+        return send(200, await c(request).ux.reorder(persona_id=persona(request)))
+
+    @app.get('/api/families/{product_id:path}')
+    async def family(request: Request, product_id: str):
+        r = await c(request).ux.family(unquote(product_id.split('/')[-1]), persona_id=persona(request),
+                                       sku=request.query_params.get('sku') or None)
+        return send(200, r) if r else send(404, {'error': 'Product family not found'})
+
+    @app.get('/api/ask')
+    async def ask(request: Request):
+        ctx = c(request)
+        p = _parse(ctx, request)
+        return send(200, await ctx.rag.ask(q=p['q'], category=p['category'], filters=p['filters'], persona_id=persona(request)))
+
+    @app.get('/api/semantic')
+    async def semantic(request: Request):
+        ctx = c(request)
+        p = _parse(ctx, request)
+        return send(200, await ctx.svc.semantic(q=p['q'], category=p['category'], filters=p['filters'], persona_id=persona(request)))
+
+    @app.get('/api/products/{sku:path}')
+    async def product(request: Request, sku: str):
+        r = await c(request).svc.product(unquote(sku.split('/')[-1]), persona(request))
+        return send(200, r) if r else send(404, {'error': 'Product not found'})
+
+    @app.get('/api/under-the-hood')
+    async def under(request: Request):
+        return send(200, await c(request).svc.under(request.query_params.get('sku')))
+
+    @app.get('/api/{rest:path}')
+    async def unknown(rest: str):
+        return send(404, {'error': 'Unknown endpoint'})
+
+    @app.get('/{path:path}')
+    async def static(request: Request):
+        path = request.url.path
+        root = PUBLIC_DIR.resolve()
+        file = Path(os.path.normpath(root / ('index.html' if path == '/' else unquote(path).lstrip('/'))))
+        if (file != root and root not in file.parents) or not file.is_file():
+            return send(404, {'error': 'Not found'})
+        return Response(file.read_bytes(), headers={'content-type': STATIC_TYPES.get(file.suffix, 'application/octet-stream')})
+
+    return app
+
+
+async def create_app(env: Mapping[str, str] | None = None) -> dict:
+    """Build the app with an already-initialised context (used by tests and scripts)."""
+    ctx = await create_context(env)
+    return {'app': build_app(ctx), 'svc': ctx.svc, 'profile': ctx.profile, 'rag': ctx.rag, 'ux': ctx.ux}
+
+
+app = build_app()
+
+
+def main():
+    import uvicorn
+    load_env_file()
+    uvicorn.run('catalog_demo.server:app', host=os.environ.get('HOST', '127.0.0.1'), port=int(os.environ.get('PORT') or 3000))
+
+
+if __name__ == '__main__':
+    main()
