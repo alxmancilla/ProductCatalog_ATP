@@ -84,6 +84,9 @@
           "binData"
         ]
       },
+      "embeddingText": {
+        "bsonType": "string"
+      },
       "sapMaterialNumber": {
         "bsonType": "string",
         "pattern": "^\\d{18}$"

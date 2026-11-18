@@ -9,12 +9,12 @@ import time
 
 from _common import arg, flag, writer_uri
 
-from catalog_demo.catalog import embed_products
+from catalog_demo.catalog import embed_products, set_embedding_text
 from catalog_demo.embed import create_embedder
 from catalog_demo.engines.atlas import db_name_for
 from catalog_demo.families import FAMILIES_COLLECTION, build_family_docs
 from catalog_demo.generate import generate_catalog
-from catalog_demo.pipelines import product_indexes, synonym_docs
+from catalog_demo.pipelines import EMBEDDING_MODE, product_indexes, synonym_docs
 from catalog_demo.profile import load_profile
 from catalog_demo.schema import build_account_lists_json_schema, build_json_schema, build_offers_json_schema
 from catalog_demo.vectors import storage_format, to_stored_vectors
@@ -27,10 +27,14 @@ async def main():
     g = generate_catalog(profile, count=count)
     products, offers, account_lists = g['products'], g['offers'], g['accountLists']
     print(f"Generated {g['stats']['generated']} products ({g['stats']['perCategory']}) and {len(offers)} account offers.")
-    embedder = create_embedder(profile)
-    print(f'Embedding with: {embedder.label}')
-    await embed_products(profile, embedder, products)
-    print(f'Embedded in {time.monotonic() - t0:.1f}s')
+    if EMBEDDING_MODE == 'atlas':
+        set_embedding_text(profile, products)
+        print('EMBEDDING_MODE=atlas: storing embeddingText only; Atlas Automated Embedding generates the vectors.')
+    else:
+        embedder = create_embedder(profile)
+        print(f'Embedding with: {embedder.label}')
+        await embed_products(profile, embedder, products)
+        print(f'Embedded in {time.monotonic() - t0:.1f}s')
     if flag('dry-run'):
         print('Dry run: nothing written.')
         return

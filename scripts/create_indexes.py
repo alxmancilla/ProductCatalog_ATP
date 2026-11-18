@@ -22,8 +22,8 @@ from _common import flag, writer_uri
 from catalog_demo.embed import create_embedder
 from catalog_demo.engines.atlas import db_name_for
 from catalog_demo.families import FAMILIES_COLLECTION, family_key
-from catalog_demo.pipelines import (FAMILY_SEARCH_INDEX_BASE, SEARCH_INDEX_BASE, VECTOR_INDEX_BASE, search_index_definition,
-                                    vector_index_definition, versioned_index_name)
+from catalog_demo.pipelines import (EMBEDDING_MODE, FAMILY_SEARCH_INDEX_BASE, SEARCH_INDEX_BASE, VECTOR_INDEX_BASE,
+                                    search_index_definition, vector_index_definition, versioned_index_name)
 from catalog_demo.profile import load_profile
 
 
@@ -90,7 +90,10 @@ async def main():
             target = {r: prev.get(r) or active.get(r) for r in roles}
             await meta.replace_one({'_id': 'activeIndexes'}, {
                 '_id': 'activeIndexes', **target, 'activatedAt': datetime.now(timezone.utc),
-                'previous': {r: active.get(r) for r in roles}, 'reason': 'rollback'}, upsert=True)
+                'previous': {r: active.get(r) for r in roles}, 'reason': 'rollback',
+                'vectorMode': active.get('previousVectorMode') or 'app', 'vectorModel': active.get('previousVectorModel'),
+                'previousVectorMode': active.get('vectorMode') or 'app', 'previousVectorModel': active.get('vectorModel'),
+                'embeddingModel': active.get('embeddingModel'), 'dims': active.get('dims')}, upsert=True)
             print(f"Rolled back to {', '.join(f'{r}={n}' for r, n in target.items())}. App instances switch within the pointer refresh interval.")
             return await print_status()
 
@@ -126,8 +129,13 @@ async def main():
             print('Pointer already targets these versions — no cutover needed.')
         else:
             previous = {r: current.get(r) for r in roles} if current else None
-            await meta.replace_one({'_id': 'activeIndexes'}, {'_id': 'activeIndexes', **target, 'activatedAt': datetime.now(timezone.utc),
-                                                              'previous': previous, 'embeddingModel': embedder.id, 'dims': embedder.dims}, upsert=True)
+            vector_field = defs['vector']['definition']['fields'][0]
+            await meta.replace_one({'_id': 'activeIndexes'}, {
+                '_id': 'activeIndexes', **target, 'activatedAt': datetime.now(timezone.utc), 'previous': previous,
+                # vectorMode tells running apps how to query the active vector index (queryVector vs query text).
+                'vectorMode': EMBEDDING_MODE, 'vectorModel': vector_field.get('model') or embedder.model,
+                'previousVectorMode': (current or {}).get('vectorMode') or 'app', 'previousVectorModel': (current or {}).get('vectorModel'),
+                'embeddingModel': embedder.id, 'dims': embedder.dims}, upsert=True)
             print(f"Cutover: pointer → {', '.join(f'{r}={n}' for r, n in target.items())}"
                   + (' (previous versions kept for rollback)' if previous else ''))
 

@@ -87,12 +87,13 @@ async def plan_source_sync(profile: dict, records: list[dict], get_existing: Cal
                                                        'materialType': rec.get('MTART') or sor.get('materialType'), 'plant': sor.get('plant'),
                                                        'salesOrg': sor.get('salesOrg'), 'syncedAt': now}}
         doc['updatedAt'] = now
+        doc['embeddingText'] = embedding_text(profile, doc)
         for_validation = {k: v for k, v in doc.items() if k not in ('embedding', 'embeddingMeta')}
         problems = validate_product(profile, for_validation)
         if problems:
             plan['rejected'].append({'record': rec, 'sku': doc.get('sku'), 'problems': problems})
             continue
-        h = sha1(embedding_text(profile, doc))
+        h = sha1(doc['embeddingText'])
         content_changed = not existing or (existing.get('embeddingMeta') or {}).get('sourceHash') != h
         fields_changed = not existing or any(not _same(existing.get(k), doc.get(k)) for k in patch)
         if not fields_changed:

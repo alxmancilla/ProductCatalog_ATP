@@ -16,6 +16,7 @@ from catalog_demo.catalog import embed_products
 from catalog_demo.embed import create_embedder
 from catalog_demo.engines.atlas import db_name_for
 from catalog_demo.generate import generate_catalog
+from catalog_demo.pipelines import EMBEDDING_MODE
 from catalog_demo.profile import load_profile
 from catalog_demo.sync.source_sync import plan_source_sync
 from catalog_demo.vectors import to_stored_vectors
@@ -66,8 +67,9 @@ async def main():
             return
         from pymongo import ReplaceOne, UpdateOne
         to_embed = [u['doc'] for u in plan['upserts'] if u['reembed']]
-        await embed_products(profile, embedder, to_embed)
-        to_stored_vectors(to_embed)
+        if EMBEDDING_MODE != 'atlas':  # with Automated Embedding, Atlas re-embeds changed embeddingText itself
+            await embed_products(profile, embedder, to_embed)
+            to_stored_vectors(to_embed)
         ops = [*(ReplaceOne({'_id': u['doc']['_id']}, u['doc'], upsert=True) for u in plan['upserts']),
                *(UpdateOne({'_id': d['_id']}, {'$set': d['set']}) for d in plan['deactivations'])]
         if ops:

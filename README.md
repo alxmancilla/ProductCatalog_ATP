@@ -120,7 +120,7 @@ If you change the embedding provider, run steps 3–4 again, because the vector 
 
 **Verified against current MongoDB docs (Nov 2026):**
 - `$vectorSearch` syntax and limits: must be the first stage, `numCandidates` ≤ 10,000, filters must use indexed `filter` fields. BSON float32 vectors need PyMongo ≥ 4.10.
-- Atlas **automated embeddings** (`autoEmbed`) is still **Preview**, so this demo generates embeddings in the app. That works on all GA clusters.
+- Atlas **Automated Embedding** (`autoEmbed`) is GA (Aug 2026) and supported here with `EMBEDDING_MODE=atlas` (see Embeddings).
 - Hybrid fusion: `$rankFusion` requires MongoDB 8.0+ (`$scoreFusion` 8.3+). The interactive Keyword and Describe-it tabs stay separate, visible paths with shared filters. **RAG retrieval** is hybrid. In Atlas mode on 8.0+ it uses a single `$rankFusion` query (vector + limited `$search`, with `$project` applied after fusion). On older clusters, or in mock mode, it runs two parallel results-only queries (no facets or count) fused with the same RRF formula (k = 60) in app code. This is detected from `buildInfo` and can be overridden with `HYBRID_FUSION=server|app`.
 
 ## Embeddings
@@ -131,6 +131,19 @@ If you change the embedding provider, run steps 3–4 again, because the vector 
 - **Refresh:** `embeddingMeta.sourceHash` is a hash of the embedding text. In production, re-embed when the hash changes, for example with a change stream or Atlas Trigger on `products` that queues changed SKUs to an embedding worker. Re-embed everything when the model changes. Atlas does not do this automatically for app-generated vectors.
 - **Model check at startup (Atlas mode):** the app reads `embeddingMeta` from a stored product and compares it with the query model. A dimension mismatch stops startup; a different model (outside the voyage-4 family, which shares one embedding space) logs a warning and is reported in `status.embeddingCheck` and on the UI badge's tooltip.
 - **Quantization:** the vector index uses `quantization: "scalar"` (int8 in the search graph, about 4× less search-node memory; full-fidelity vectors stay on disk). Set `VECTOR_QUANTIZATION=binary` for the smallest footprint or `none` for full precision. Changing it gives the index a new versioned name, so `create_indexes.py` rebuilds it alongside the live one and cuts over safely.
+
+### Two ways to generate embeddings (`EMBEDDING_MODE`)
+
+| | `app` (default) | `atlas` — Automated Embedding |
+|---|---|---|
+| Who embeds documents | the app (`seed.py`, `sap_sync.py`) calls Voyage and stores `embedding` (binData float32) | Atlas embeds `embeddingText` at index build and on every insert/update (change streams) |
+| Vector index | `vector` on `embedding` | `autoEmbed` on `embeddingText` (`voyage-4-large`, 1024 dims, `scalar`, cosine) + the same `filter` fields |
+| Query | app embeds the query, sends `queryVector` | app sends the query **text** (`query`); Atlas embeds it with the index's model |
+| Voyage key needed for | documents + queries (+ reranking) | reranking only |
+
+Every product stores `embeddingText` (the public text that's embedded), so both modes use exactly the same input. The mode is recorded in the blue/green pointer (`catalog_meta.activeIndexes.vectorMode`) and running apps follow it, so switching is an index cutover with no restart: `EMBEDDING_MODE=atlas uv run scripts/create_indexes.py`, and `--rollback` returns to the previous index and mode. For data loaded earlier, `uv run scripts/backfill_embedding_text.py` adds `embeddingText`. Dedicated clusters (M10+) need storage auto-scaling on.
+
+Measured on Atlas (Nov 17 2026, M20, 701 SKUs): the `autoEmbed` index built in about a minute, retrieval quality was identical to app-side `voyage-4-large` (same model, same text: vector hit@1 7/7, P@5 0.89 with reranking, 6/7 and 0.80 without; smoke 29/29), and semantic search from a remote laptop took a median of **~170 ms instead of ~400 ms**, because the query is embedded inside Atlas instead of on a separate round trip to Voyage.
 
 ## Reranking
 
@@ -174,7 +187,7 @@ scripts/  tests/
 | `profiles/masters-pharma/` | Default profile + synthetic templates (7 categories, 15,251 max SKUs) |
 | `profiles/northwind-outdoor/` | Compact fictional non-pharma profile |
 | `catalog_demo/` | profile loader, generator, validator, embeddings, pipelines, Atlas & mock engines, access rules, FastAPI server |
-| `scripts/` | `seed.py` (`--count`, `--dry-run`), `create_indexes.py`, `print_indexes.py`, `eval_semantic.py`, `sap_sync.py`, `atlas_smoke.py` |
+| `scripts/` | `seed.py` (`--count`, `--dry-run`), `create_indexes.py`, `build_families.py`, `backfill_embedding_text.py`, `print_indexes.py`, `eval_semantic.py`, `sap_sync.py`, `atlas_smoke.py` |
 | `tests/` | 97 pytest checks |
 | `public/` | Demo UI (accessible labels, ARIA combobox autocomplete, loading/empty/error states) |
 | `atlas/masters-pharma/` | Generated index, validator, and synonym definitions (1024-dim Voyage and 512-dim local vector indexes; regenerate with `print_indexes.py`) |

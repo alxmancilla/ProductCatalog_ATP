@@ -85,12 +85,28 @@ def search_index_definition(profile: dict) -> dict:
 VECTOR_QUANTIZATION = (os.environ.get('VECTOR_QUANTIZATION') or 'scalar').lower()
 
 
-def vector_index_definition(profile: dict, dims: int, quantization: str = VECTOR_QUANTIZATION) -> dict:
+# EMBEDDING_MODE: `app` = the app embeds documents and queries with Voyage and stores `embedding`
+# (`vector` index); `atlas` = Automated Embedding: Atlas embeds `embeddingText` itself (`autoEmbed`
+# index) and queries send text. The active index's mode is recorded in the blue/green pointer.
+EMBEDDING_MODE = (os.environ.get('EMBEDDING_MODE') or 'app').lower()
+EMBEDDING_TEXT_FIELD = 'embeddingText'
+
+
+def vector_index_definition(profile: dict, dims: int, quantization: str = VECTOR_QUANTIZATION, mode: str = EMBEDDING_MODE,
+                            model: str | None = None) -> dict:
+    filters = [{'type': 'filter', 'path': p} for p in profile['vectorFilterFields']]
+    if mode == 'atlas':
+        return {'fields': [
+            {'type': 'autoEmbed', 'modality': 'text', 'path': EMBEDDING_TEXT_FIELD,
+             'model': model or os.environ.get('VOYAGE_MODEL') or 'voyage-4', 'numDimensions': dims, 'similarity': 'cosine',
+             'quantization': 'float' if quantization == 'none' else quantization},
+            *filters,
+        ]}
     return {
         'fields': [
             {'type': 'vector', 'path': 'embedding', 'numDimensions': dims, 'similarity': 'cosine',
              **({'quantization': quantization} if quantization != 'none' else {})},
-            *({'type': 'filter', 'path': p} for p in profile['vectorFilterFields']),
+            *filters,
         ],
     }
 
@@ -292,10 +308,13 @@ def vector_search_stage(profile: dict, query_vector, limit: int = 12, plan: dict
     """
     $vectorSearch stage. plan.exact → ENN (exhaustive, used for highly selective pre-filters);
     otherwise ANN with numCandidates = plan.candidateFactor × limit (default 20×, capped at 10,000).
+    `query_vector` is a list of floats (app-side embeddings) or, with Automated Embedding, the query TEXT,
+    which Atlas embeds with the index's model.
     """
     plan = plan or {}
-    base = {'index': INDEX['vector'], 'path': 'embedding', 'queryVector': query_vector, 'limit': limit,
-            'filter': vector_filter(profile, category, filters)}
+    query = ({'path': EMBEDDING_TEXT_FIELD, 'query': query_vector} if isinstance(query_vector, str)
+             else {'path': 'embedding', 'queryVector': query_vector})
+    base = {'index': INDEX['vector'], **query, 'limit': limit, 'filter': vector_filter(profile, category, filters)}
     if plan.get('exact'):
         return {'$vectorSearch': {**base, 'exact': True}}
     return {'$vectorSearch': {**base, 'numCandidates': min(10000, max(limit, limit * (plan.get('candidateFactor') or 20)))}}

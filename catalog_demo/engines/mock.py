@@ -28,6 +28,7 @@ class MockEngine:
     mode = 'mock'
     server_fusion = False
     hybrid_search = None  # app-side fusion only
+    vector_mode = 'app'  # the mock always embeds in the app
     leastPrivilege = False
 
     def __init__(self, profile: dict, products: list[dict], offers: list[dict], accountLists: list[dict] | None = None, **_):

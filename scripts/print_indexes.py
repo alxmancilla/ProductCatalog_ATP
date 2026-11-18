@@ -22,7 +22,9 @@ files = {
     # Same mappings, on product_families (keyword search and browse page over families).
     'search-index.catalog_family_search.product_families.json': search_index_definition(profile),
     # Both sizes: 1024d for Voyage AI (default output_dimension), 512d for SIMULATED local embeddings.
-    **{f'vector-index.catalog_vector.{d}d.json': vector_index_definition(profile, d) for d in dict.fromkeys([dims, 1024, 512])},
+    **{f'vector-index.catalog_vector.{d}d.json': vector_index_definition(profile, d, mode='app') for d in dict.fromkeys([dims, 1024, 512])},
+    # EMBEDDING_MODE=atlas: Atlas Automated Embedding on embeddingText (no stored vectors needed).
+    'vector-index.catalog_vector.autoEmbed.json': vector_index_definition(profile, 1024, mode='atlas'),
     'products.validator.json': build_json_schema(profile),
     'synonyms.documents.json': synonym_docs(profile),
     'offers.validator.json': build_offers_json_schema(profile),

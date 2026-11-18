@@ -1,0 +1,45 @@
+{
+  "fields": [
+    {
+      "type": "autoEmbed",
+      "modality": "text",
+      "path": "embeddingText",
+      "model": "voyage-4-large",
+      "numDimensions": 1024,
+      "similarity": "cosine",
+      "quantization": "scalar"
+    },
+    {
+      "type": "filter",
+      "path": "category"
+    },
+    {
+      "type": "filter",
+      "path": "brandGenericDesignation"
+    },
+    {
+      "type": "filter",
+      "path": "manufacturer"
+    },
+    {
+      "type": "filter",
+      "path": "handlingFlags"
+    },
+    {
+      "type": "filter",
+      "path": "attributes.dosageForm"
+    },
+    {
+      "type": "filter",
+      "path": "attributes.packageType"
+    },
+    {
+      "type": "filter",
+      "path": "attributes.supplyType"
+    },
+    {
+      "type": "filter",
+      "path": "status"
+    }
+  ]
+}

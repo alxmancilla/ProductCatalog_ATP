@@ -39,6 +39,7 @@ def build_json_schema(profile: dict) -> dict:
                 'status': {'enum': ['active', 'discontinued', 'draft']},
                 'updatedAt': {'bsonType': 'date'},
                 'embedding': {'bsonType': ['array', 'binData']},  # binData = BSON float32 vector (default storage)
+                'embeddingText': {'bsonType': 'string'},  # public text that is embedded (by the app or by Atlas autoEmbed)
                 **({ext['field']: {'bsonType': 'string', 'pattern': f"^\\d{{{ext['padTo']}}}$"}} if ext else {}),
             },
             'oneOf': [{

@@ -100,7 +100,7 @@ class Experience:
         return suggest_filters(self.profile, query, facets if category else await self._facet_vocabulary(), filters, category)
 
     def _start_embedding(self, query: str) -> asyncio.Task:
-        task = asyncio.ensure_future(self.svc.embedder.embed_query(query))
+        task = asyncio.ensure_future(self.svc.vector_query(query))
         task.add_done_callback(lambda t: t.cancelled() or t.exception())  # avoid "exception never retrieved" warnings
         return task
 

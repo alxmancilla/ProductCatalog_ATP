@@ -98,6 +98,7 @@ class AtlasEngine:
 
         # Blue/green search indexes: follow the active-index pointer written by scripts/create_indexes.py.
         self.meta = self.db['catalog_meta']
+        self.vector_mode = 'app'
         self.active_indexes = {**INDEX, 'source': 'defaults (no catalog_meta pointer)'}
         await self.refresh_indexes()
         self._refresh_task = asyncio.create_task(self._refresh_loop(int(env.get('INDEX_POINTER_REFRESH_MS') or 30000) / 1000))
@@ -110,7 +111,10 @@ class AtlasEngine:
             doc = None
         if doc and doc.get('search') and doc.get('vector'):
             set_active_indexes(doc['search'], doc['vector'], doc.get('familySearch'))
+            # The active vector index decides the query shape: queryVector (app) or query text (autoEmbed).
+            self.vector_mode = doc.get('vectorMode') or 'app'
             self.active_indexes = {'search': doc['search'], 'vector': doc['vector'], 'familySearch': doc.get('familySearch'),
+                                   'vectorMode': self.vector_mode, 'vectorModel': doc.get('vectorModel'),
                                    'activatedAt': doc.get('activatedAt'),
                                    'previous': doc.get('previous'), 'source': 'catalog_meta.activeIndexes'}
 
