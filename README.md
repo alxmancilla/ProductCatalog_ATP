@@ -14,7 +14,7 @@ Requires Python ≥ 3.11 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync                                   # pymongo, FastAPI, uvicorn, httpx
-uv run pytest                             # 97 focused checks
+uv run pytest                             # 105 focused checks
 uv run scripts/sap_sync.py                # dry-run a sample SAP material-master delta
 uv run python -m catalog_demo.server      # http://localhost:3000  (Masters, mock mode; API docs at /api/docs)
 PROFILE=northwind-outdoor uv run python -m catalog_demo.server
@@ -188,7 +188,7 @@ scripts/  tests/
 | `profiles/northwind-outdoor/` | Compact fictional non-pharma profile |
 | `catalog_demo/` | profile loader, generator, validator, embeddings, pipelines, Atlas & mock engines, access rules, FastAPI server |
 | `scripts/` | `seed.py` (`--count`, `--dry-run`), `create_indexes.py`, `build_families.py`, `backfill_embedding_text.py`, `print_indexes.py`, `eval_semantic.py`, `sap_sync.py`, `atlas_smoke.py` |
-| `tests/` | 97 pytest checks |
+| `tests/` | 105 pytest checks |
 | `public/` | Demo UI (accessible labels, ARIA combobox autocomplete, loading/empty/error states) |
 | `atlas/masters-pharma/` | Generated index, validator, and synonym definitions (1024-dim Voyage and 512-dim local vector indexes; regenerate with `print_indexes.py`) |
 | `docs/DEMO_SCRIPT.md` | 6-minute presenter script |
@@ -200,7 +200,7 @@ scripts/  tests/
 
 ## Test results
 
-**Python (Nov 17 2026):** `uv run pytest` → **97/97 pass** (about 5 s, mock mode). When it was ported from an earlier Node.js version (since removed), it was checked to match it:
+**Python (Nov 17 2026):** `uv run pytest` → **105/105 pass** (about 5 s, mock mode). When it was ported from an earlier Node.js version (since removed), it was checked to match it:
 - Same profile and seed produce the same products, offers and reorder lists (3,000 products, 6,000 offers), and the simulated embeddings are bit-for-bit identical.
 - 25 API requests in mock mode return the same JSON (rankings, facets, debug pipelines), except timing fields.
 - All 8 generated Atlas definition files and the versioned index names are identical.
