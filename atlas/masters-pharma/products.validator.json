@@ -9,6 +9,7 @@
       "retailerId",
       "category",
       "name",
+      "title",
       "description",
       "attributes",
       "status",

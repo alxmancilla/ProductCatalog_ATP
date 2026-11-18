@@ -5,6 +5,11 @@
   uv run scripts/create_indexes.py --rollback    # point the app back to the previous versions (no rebuild)
   uv run scripts/create_indexes.py --status      # show versions, status and the active pointer
 
+Managed indexes (pointer key → collection):
+  search        products          Atlas Search (identifier/hybrid/autocomplete/RAG lexical retrieval)
+  vector        products          Vector Search
+  familySearch  product_families  Atlas Search for keyword search & browse (one document per family)
+
 Index names are content-addressed (`<base>_<sha1(definition)[0:8]>`): an unchanged definition keeps its name.
 """
 import asyncio
@@ -16,8 +21,9 @@ from _common import flag, writer_uri
 
 from catalog_demo.embed import create_embedder
 from catalog_demo.engines.atlas import db_name_for
-from catalog_demo.pipelines import (SEARCH_INDEX_BASE, VECTOR_INDEX_BASE, search_index_definition, vector_index_definition,
-                                    versioned_index_name)
+from catalog_demo.families import FAMILIES_COLLECTION, family_key
+from catalog_demo.pipelines import (FAMILY_SEARCH_INDEX_BASE, SEARCH_INDEX_BASE, VECTOR_INDEX_BASE, search_index_definition,
+                                    vector_index_definition, versioned_index_name)
 from catalog_demo.profile import load_profile
 
 
@@ -31,29 +37,41 @@ async def main():
     from pymongo.operations import SearchIndexModel
     client = AsyncMongoClient(uri, appname='catalog-discovery-indexes')
     db = client[db_name_for(profile, os.environ)]
-    coll, meta = db.products, db.catalog_meta
+    meta = db.catalog_meta
     defs = {
-        'search': {'base': SEARCH_INDEX_BASE, 'type': 'search', 'definition': search_index_definition(profile)},
-        'vector': {'base': VECTOR_INDEX_BASE, 'type': 'vectorSearch', 'definition': vector_index_definition(profile, embedder.dims)},
+        'search': {'base': SEARCH_INDEX_BASE, 'type': 'search', 'coll': 'products', 'definition': search_index_definition(profile)},
+        'vector': {'base': VECTOR_INDEX_BASE, 'type': 'vectorSearch', 'coll': 'products',
+                   'definition': vector_index_definition(profile, embedder.dims)},
     }
+    if family_key(profile):
+        defs['familySearch'] = {'base': FAMILY_SEARCH_INDEX_BASE, 'type': 'search', 'coll': FAMILIES_COLLECTION,
+                                'definition': search_index_definition(profile)}
     for d in defs.values():
         d['name'] = versioned_index_name(d['base'], d['definition'])
+    roles = list(defs)
 
-    async def lst():
-        return await (await coll.list_search_indexes()).to_list()
+    async def lst(coll_name):
+        return await (await db[coll_name].list_search_indexes()).to_list()
 
-    def versions_of(all_, base):
-        return [i for i in all_ if i['name'] == base or i['name'].startswith(f'{base}_')]
+    async def all_indexes():
+        out = {}
+        for c in {d['coll'] for d in defs.values()}:
+            out[c] = await lst(c)
+        return out
+
+    def versions_of(indexes, base):
+        return [i for i in indexes if i['name'] == base or i['name'].startswith(f'{base}_')]
 
     async def print_status():
-        all_ = await lst()
+        by_coll = await all_indexes()
         active = await meta.find_one({'_id': 'activeIndexes'}) or {}
-        prev = active.get('previous')
-        prev_txt = f" · previous: {prev['search']}, {prev['vector']}" if prev else ''
-        print(f"Active pointer: search={active.get('search', '(none — app uses base names)')} vector={active.get('vector', '(none)')}{prev_txt}")
-        for i in all_:
-            mark = '  ← active' if i['name'] in (active.get('search'), active.get('vector')) else ''
-            print(f"  {i['name']:<28} {i.get('type', ''):<12} {i.get('status', ''):<9} queryable={i.get('queryable')}{mark}")
+        prev = active.get('previous') or {}
+        print('Active pointer: ' + ' '.join(f"{r}={active.get(r, '(none)')}" for r in roles)
+              + (f" · previous: {', '.join(str(prev.get(r)) for r in roles)}" if prev else ''))
+        for c, indexes in by_coll.items():
+            for i in indexes:
+                mark = '  ← active' if i['name'] in [active.get(r) for r in roles] else ''
+                print(f"  {c:<17} {i['name']:<36} {i.get('type', ''):<12} {i.get('status', ''):<9} queryable={i.get('queryable')}{mark}")
 
     try:
         if flag('status'):
@@ -61,34 +79,35 @@ async def main():
 
         if flag('rollback'):
             active = await meta.find_one({'_id': 'activeIndexes'})
-            if not (active or {}).get('previous'):
+            prev = (active or {}).get('previous')
+            if not prev:
                 raise RuntimeError('No previous index versions recorded; nothing to roll back to.')
-            all_ = await lst()
-            for n in (active['previous']['search'], active['previous']['vector']):
-                if not any(i['name'] == n and i.get('queryable') for i in all_):
+            by_coll = await all_indexes()
+            for r in roles:
+                n = prev.get(r)
+                if n and not any(i['name'] == n and i.get('queryable') for i in by_coll[defs[r]['coll']]):
                     raise RuntimeError(f'Previous index {n} is not present/queryable (was it pruned?).')
+            target = {r: prev.get(r) or active.get(r) for r in roles}
             await meta.replace_one({'_id': 'activeIndexes'}, {
-                '_id': 'activeIndexes', 'search': active['previous']['search'], 'vector': active['previous']['vector'],
-                'activatedAt': datetime.now(timezone.utc), 'previous': {'search': active['search'], 'vector': active['vector']},
-                'reason': 'rollback'}, upsert=True)
-            print(f"Rolled back to {active['previous']['search']} / {active['previous']['vector']}. "
-                  'App instances switch within the pointer refresh interval.')
+                '_id': 'activeIndexes', **target, 'activatedAt': datetime.now(timezone.utc),
+                'previous': {r: active.get(r) for r in roles}, 'reason': 'rollback'}, upsert=True)
+            print(f"Rolled back to {', '.join(f'{r}={n}' for r, n in target.items())}. App instances switch within the pointer refresh interval.")
             return await print_status()
 
         # 1) Build any missing versions next to the live ones.
-        all_ = await lst()
+        by_coll = await all_indexes()
         for d in defs.values():
-            if any(i['name'] == d['name'] for i in all_):
-                print(f"✔ {d['type']} {d['name']} already exists (definition unchanged)")
+            if any(i['name'] == d['name'] for i in by_coll[d['coll']]):
+                print(f"✔ {d['type']} {d['name']} on {d['coll']} already exists (definition unchanged)")
             else:
-                await coll.create_search_index(SearchIndexModel(definition=d['definition'], name=d['name'], type=d['type']))
-                print(f"+ creating {d['type']} {d['name']} (live index keeps serving meanwhile)")
+                await db[d['coll']].create_search_index(SearchIndexModel(definition=d['definition'], name=d['name'], type=d['type']))
+                print(f"+ creating {d['type']} {d['name']} on {d['coll']} (live index keeps serving meanwhile)")
 
-        # 2) Wait until both new versions are READY and queryable.
+        # 2) Wait until every target version is READY and queryable.
         print('Waiting for new versions to be READY', end='', flush=True)
         for i in range(10_000):
-            all_ = await lst()
-            by_name = {x['name']: x for x in all_}
+            by_coll = await all_indexes()
+            by_name = {x['name']: x for xs in by_coll.values() for x in xs}
             if all(by_name.get(d['name'], {}).get('queryable') and by_name[d['name']].get('status') == 'READY' for d in defs.values()):
                 break
             failed = next((d for d in defs.values() if by_name.get(d['name'], {}).get('status') == 'FAILED'), None)
@@ -102,30 +121,25 @@ async def main():
 
         # 3) Atomically switch the pointer (single-document write).
         current = await meta.find_one({'_id': 'activeIndexes'})
-        target = {'search': defs['search']['name'], 'vector': defs['vector']['name']}
-        if current and current.get('search') == target['search'] and current.get('vector') == target['vector']:
+        target = {r: defs[r]['name'] for r in roles}
+        if current and all(current.get(r) == target[r] for r in roles):
             print('Pointer already targets these versions — no cutover needed.')
         else:
-            if current:
-                previous = {'search': current['search'], 'vector': current['vector']}
-            elif any(i['name'] == SEARCH_INDEX_BASE for i in all_):
-                previous = {'search': SEARCH_INDEX_BASE, 'vector': VECTOR_INDEX_BASE}
-            else:
-                previous = None
+            previous = {r: current.get(r) for r in roles} if current else None
             await meta.replace_one({'_id': 'activeIndexes'}, {'_id': 'activeIndexes', **target, 'activatedAt': datetime.now(timezone.utc),
                                                               'previous': previous, 'embeddingModel': embedder.id, 'dims': embedder.dims}, upsert=True)
-            kept = f" (previous kept for rollback: {previous['search']} / {previous['vector']})" if previous else ''
-            print(f"Cutover: pointer → {target['search']} / {target['vector']}{kept}")
+            print(f"Cutover: pointer → {', '.join(f'{r}={n}' for r, n in target.items())}"
+                  + (' (previous versions kept for rollback)' if previous else ''))
 
         # 4) Retention: keep active + previous (N-1) unless --prune; never drop the active versions.
         active = await meta.find_one({'_id': 'activeIndexes'})
         prev = active.get('previous') or {}
-        keep = {active['search'], active['vector'], *([] if flag('prune') else [prev.get('search'), prev.get('vector')])}
-        for base in (SEARCH_INDEX_BASE, VECTOR_INDEX_BASE):
-            for i in versions_of(all_, base):
+        keep = {*(active.get(r) for r in roles), *([] if flag('prune') else [prev.get(r) for r in roles])}
+        for d in defs.values():
+            for i in versions_of(by_coll[d['coll']], d['base']):
                 if i['name'] not in keep:
-                    await coll.drop_search_index(i['name'])
-                    print(f"- dropped old version {i['name']}")
+                    await db[d['coll']].drop_search_index(i['name'])
+                    print(f"- dropped old version {i['name']} on {d['coll']}")
         await print_status()
     finally:
         await client.close()

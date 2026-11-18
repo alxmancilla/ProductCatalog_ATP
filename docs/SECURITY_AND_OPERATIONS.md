@@ -6,8 +6,8 @@ The application decides *who* is entitled (demo persona, or a verified identity 
 
 | DB user | Role | Privileges (demo DB only, scoped to the cluster) | Used by |
 |---|---|---|---|
-| `catalog_public_app` | custom `catalogPublicRead` | `find` on `products`, `catalog_meta` | App: every catalog, search, vector and hybrid query |
-| `catalog_account_app` | custom `catalogAccountRead` | `find` on `products`, `offers`, `account_lists`, `catalog_meta` | App: only after an entitled persona is resolved (offers, family `$lookup`, reorder list) |
+| `catalog_public_app` | custom `catalogPublicRead` | `find` on `products`, `product_families`, `catalog_meta` | App: every catalog, search, vector and hybrid query |
+| `catalog_account_app` | custom `catalogAccountRead` | `find` on `products`, `product_families`, `offers`, `account_lists`, `catalog_meta` | App: only after an entitled persona is resolved (offers, family `$lookup`, reorder list) |
 | `catalog_writer` | `readWrite` + `dbAdmin` on the demo DB | Write data, validators, B-tree and search indexes | `seed.py`, `sap_sync.py`, `create_indexes.py` |
 
 The app opens **two connection pools** (`catalog_demo/engines/atlas.py`). Verified on Atlas (`uv run scripts/atlas_smoke.py`):
@@ -18,8 +18,9 @@ The app opens **two connection pools** (`catalog_demo/engines/atlas.py`). Verifi
 Recreate with the Atlas CLI (Project Owner key). Store passwords only in `.env` or a secret manager:
 ```bash
 DB=catalog_demo_masters_pharma
-atlas customDbRoles create catalogPublicRead  --privilege "FIND@$DB.products,FIND@$DB.catalog_meta"
-atlas customDbRoles create catalogAccountRead --privilege "FIND@$DB.products,FIND@$DB.offers,FIND@$DB.account_lists,FIND@$DB.catalog_meta"
+atlas customDbRoles create catalogPublicRead  --privilege "FIND@$DB.products,FIND@$DB.product_families,FIND@$DB.catalog_meta"
+atlas customDbRoles create catalogAccountRead --privilege "FIND@$DB.products,FIND@$DB.product_families,FIND@$DB.offers,FIND@$DB.account_lists,FIND@$DB.catalog_meta"
+# Existing roles: atlas customDbRoles update <role> --append --privilege "FIND@$DB.product_families"
 atlas dbusers create -u catalog_public_app  -p "$(openssl rand -hex 18)" --role catalogPublicRead@admin  --scope DemoCluster
 atlas dbusers create -u catalog_account_app -p "$(openssl rand -hex 18)" --role catalogAccountRead@admin --scope DemoCluster
 atlas dbusers create -u catalog_writer      -p "$(openssl rand -hex 18)" --role "readWrite@$DB,dbAdmin@$DB" --scope DemoCluster

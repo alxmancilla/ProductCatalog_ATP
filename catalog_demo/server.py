@@ -120,7 +120,8 @@ def build_app(ctx: Context | None = None, env: Mapping[str, str] | None = None) 
     @app.get('/api/search')
     async def search(request: Request):
         ctx = c(request)
-        return send(200, await ctx.svc.search(**_parse(ctx, request), persona_id=persona(request)))
+        return send(200, await ctx.svc.search(**_parse(ctx, request), persona_id=persona(request),
+                                              after=request.query_params.get('after') or None))
 
     @app.get('/api/autocomplete')
     async def autocomplete(request: Request):

@@ -269,7 +269,7 @@ function headerText(r) {
 function renderResults(r) {
   const fam = r.familyTotal !== undefined;
   const count = fam
-    ? `${r.familyTotal.toLocaleString()}${r.familyTotalIsLowerBound ? '+' : ''} products · ${r.total.toLocaleString()}${r.totalIsLowerBound ? '+' : ''} SKUs`
+    ? `${r.familyTotal.toLocaleString()}${r.familyTotalIsLowerBound ? '+' : ''} products`
     : `${(r.total ?? 0).toLocaleString()}${r.totalIsLowerBound ? '+' : ''} ${r.kind === 'identifier' ? 'SKU' : 'products'}`;
   const plan = r.debug?.plan || r.debug?.retrieval?.plan;
   const tech = state.presenter

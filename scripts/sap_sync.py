@@ -11,6 +11,7 @@ from pathlib import Path
 
 from _common import arg, flag, writer_uri
 
+from catalog_demo.families import family_key, refresh_families
 from catalog_demo.catalog import embed_products
 from catalog_demo.embed import create_embedder
 from catalog_demo.engines.atlas import db_name_for
@@ -73,6 +74,13 @@ async def main():
             r = await coll.bulk_write(ops, ordered=False)
             print(f'\nApplied: {r.upserted_count} inserted, {r.modified_count} modified, {len(to_embed)} re-embedded. '
                   'Atlas Search & Vector indexes update automatically from the collection.')
+            # Keep the derived family search documents in step with the SKUs that changed.
+            key = family_key(profile)
+            if key:
+                changed = [u['doc']['_id'] for u in plan['upserts']] + [d['_id'] for d in plan['deactivations']]
+                keys = [d[key] async for d in coll.find({'_id': {'$in': changed}}, projection={key: 1}) if d.get(key)]
+                f = await refresh_families(profile, coll.database, keys)
+                print(f"Refreshed {f['upserted']} product families ({f['deleted']} removed).")
     finally:
         if client:
             await client.close()

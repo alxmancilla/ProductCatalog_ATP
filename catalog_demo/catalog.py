@@ -162,13 +162,14 @@ class CatalogService:
         }
 
     async def search(self, q: str = '', category: str | None = None, filters: dict | None = None, page: int = 1,
-                     persona_id: str | None = None) -> dict:
+                     persona_id: str | None = None, after: str | None = None) -> dict:
         persona = resolve_persona(self.profile, persona_id)
         if q and self.is_identifier(q):
             return await self._identifier_lookup(q, persona)
-        r = await self.engine.keyword_search(q=q, category=category, filters=filters or {}, page=page, page_size=24)
+        r = await self.engine.keyword_search(q=q, category=category, filters=filters or {}, page=page, page_size=24, after=after)
         return {'kind': 'keyword', 'query': q, 'total': r['total'], 'totalIsLowerBound': bool(r.get('totalIsLowerBound')),
                 'familyTotal': r.get('familyTotal'), 'familyTotalIsLowerBound': r.get('familyTotalIsLowerBound'), 'page': page,
+                'nextPageToken': r.get('nextPageToken'),
                 'items': await self.shape_all(r['items'], persona), 'facets': r['facets'],
                 'access': access_summary(self.profile, persona), 'debug': r['debug']}
 

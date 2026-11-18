@@ -10,6 +10,7 @@ import math
 import re
 
 from ..embed import cosine
+from ..families import build_family_docs, family_key
 from ..fusion import COLLAPSE, collapse_items
 from ..jsutil import get_path, js_str, locale_key, uniq
 from ..pipelines import (autocomplete_pipeline, category_counts_pipeline, facet_defs, identifier_query,
@@ -35,8 +36,14 @@ class MockEngine:
         self.offers_count = len(offers)
         self.account_lists = accountLists or []
         paths = search_paths(profile)
-        self.index = [{'d': d, 'fields': [{'boost': p['boost'], 'toks': [t for v in _values(d, p['path']) for t in tokenize(v)]} for p in paths]}
-                      for d in self.docs]
+        entry = lambda d: {'d': d, 'fields': [{'boost': p['boost'], 'toks': [t for v in _values(d, p['path']) for t in tokenize(v)]} for p in paths]}  # noqa: E731
+        self.index = [entry(d) for d in self.docs]
+        # product_families equivalent: one search document per family (see families.py).
+        self.family_index = [entry(f) for f in build_family_docs(profile, self.docs)]
+        self.variants: dict[str, list[dict]] = {}
+        if family_key(profile):
+            for d in sorted(self.docs, key=lambda d: d['_id']):
+                self.variants.setdefault(d[family_key(profile)], []).append(d)
         self.df: dict[str, int] = {}
         for e in self.index:
             for t in {t for f in e['fields'] for t in f['toks']}:
@@ -79,14 +86,29 @@ class MockEngine:
                     break
         return score
 
-    def _lexical_hits(self, q: str, category: str | None, filters: dict | None) -> list[dict]:
+    def _lexical_hits(self, q: str, category: str | None, filters: dict | None, index: list[dict] | None = None) -> list[dict]:
         q_toks = tokenize(q)
         syn_toks = [t for t in uniq(t for s in expand_synonyms(self.profile, q) for t in tokenize(s)) if t not in q_toks]
-        hits = [e for e in self.index if self._matches_filters(e['d'], category, filters)]
+        hits = [e for e in (self.index if index is None else index) if self._matches_filters(e['d'], category, filters)]
         if q_toks:
             scored = [{'d': e['d'], 'score': self._lexical_score(e, q_toks, syn_toks)} for e in hits]
-            return sorted([h for h in scored if h['score'] > 0], key=lambda h: (-h['score'], h['d']['sku']))
+            return sorted([h for h in scored if h['score'] > 0], key=lambda h: (-h['score'], h['d']['_id']))
+        if index is not None:  # families: browse sorts by the shared title, like Atlas $search sort
+            return sorted(({'d': e['d'], 'score': None} for e in hits), key=lambda h: (locale_key(h['d'].get('title') or ''), h['d']['_id']))
         return sorted(({'d': e['d'], 'score': None} for e in hits), key=lambda h: locale_key(h['d'].get('name')))
+
+    def _card_variant(self, family: dict, filters: dict | None, q: str = '', category: str | None = None) -> dict:
+        """Same rules as Atlas: with a query, the best-scoring SKU matching every filter
+        (family_best_variants_pipeline); otherwise most active filters matched, then lowest SKU."""
+        if q:
+            ids = {d['_id'] for d in self.variants[family['_id']]}
+            best = self._lexical_hits(q, category, filters, [e for e in self.index if e['d']['_id'] in ids])
+            if best:
+                return best[0]['d']
+
+        def matches(d):
+            return sum(1 for p, vals in (filters or {}).items() if vals and any(js_str(v) in vals for v in _values(d, p)))
+        return max(self.variants[family['_id']], key=lambda d: (matches(d), [-ord(c) for c in d['_id']]))
 
     async def keyword_results(self, q: str = '', category=None, filters=None, limit: int = 12, **opts):
         hits = self._lexical_hits(q or '', category, filters)[:limit or 12]
@@ -108,7 +130,8 @@ class MockEngine:
 
     async def keyword_search(self, q: str = '', category=None, filters=None, page: int = 1, page_size: int = 24, **_):
         q = q or ''
-        hits = self._lexical_hits(q, category, filters)
+        by_family = bool(family_key(self.profile))
+        hits = self._lexical_hits(q, category, filters, self.family_index if by_family else None)
         facets = []
         for d in facet_defs(self.profile, category):
             counts: dict[str, int] = {}
@@ -117,19 +140,18 @@ class MockEngine:
                     counts[js_str(v)] = counts.get(js_str(v), 0) + 1
             buckets = sorted(({'value': v, 'count': c} for v, c in counts.items()), key=lambda b: -b['count'])[:25]
             facets.append({**d, 'buckets': buckets})
-        key = (self.profile.get('search') or {}).get('collapseField')
-        rows = [{'doc': h['d'], 'score': h['score']} for h in hits]
-        out_extra = {}
-        if key:
-            rows = collapse_items(rows[:400], key, math.inf)
-            if not q:
-                rows.sort(key=lambda r: locale_key(r['doc'].get('title') or r['doc'].get('name')))
-            out_extra = {'familyTotal': len(rows), 'familyTotalIsLowerBound': len(hits) > 400}
+        page_hits = hits[(page - 1) * page_size: page * page_size]
+        if by_family:
+            items = [{'doc': {**self._card_variant(h['d'], filters, q, category), 'variantCount': h['d']['variantCount'],
+                              'variantManufacturers': h['d']['variantManufacturers']}, 'score': h['score']} for h in page_hits]
+        else:
+            items = [{'doc': h['d'], 'score': h['score']} for h in page_hits]
         return {
             'total': len(hits),
             'totalIsLowerBound': len(hits) > 1000,  # mirrors Atlas count.lowerBound (exact up to 1,000)
-            **out_extra,
-            'items': rows[(page - 1) * page_size: page * page_size],
+            **({'familyTotal': len(hits), 'familyTotalIsLowerBound': len(hits) > 1000} if by_family else {}),
+            'nextPageToken': None,
+            'items': items,
             'facets': facets,
             'debug': {'executedBy': 'Local mock engine (simulated Atlas Search)',
                       'equivalentAtlasPipeline': keyword_pipeline(self.profile, q=q, category=category, filters=filters, page=page, page_size=page_size),

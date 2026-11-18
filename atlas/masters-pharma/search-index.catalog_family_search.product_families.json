@@ -1,0 +1,228 @@
+{
+  "analyzer": "lucene.standard",
+  "searchAnalyzer": "lucene.standard",
+  "mappings": {
+    "dynamic": false,
+    "fields": {
+      "title": [
+        {
+          "type": "string",
+          "analyzer": "lucene.standard"
+        },
+        {
+          "type": "autocomplete",
+          "tokenization": "edgeGram",
+          "minGrams": 2,
+          "maxGrams": 15,
+          "foldDiacritics": true
+        },
+        {
+          "type": "token"
+        }
+      ],
+      "name": [
+        {
+          "type": "string",
+          "analyzer": "lucene.standard"
+        },
+        {
+          "type": "autocomplete",
+          "tokenization": "edgeGram",
+          "minGrams": 2,
+          "maxGrams": 15,
+          "foldDiacritics": true
+        }
+      ],
+      "activeIngredient": [
+        {
+          "type": "string",
+          "analyzer": "lucene.standard"
+        },
+        {
+          "type": "autocomplete",
+          "tokenization": "edgeGram",
+          "minGrams": 2,
+          "maxGrams": 15,
+          "foldDiacritics": true
+        }
+      ],
+      "brand": [
+        {
+          "type": "string",
+          "analyzer": "lucene.standard"
+        },
+        {
+          "type": "autocomplete",
+          "tokenization": "edgeGram",
+          "minGrams": 2,
+          "maxGrams": 15,
+          "foldDiacritics": true
+        },
+        {
+          "type": "token"
+        }
+      ],
+      "manufacturer": [
+        {
+          "type": "string",
+          "analyzer": "lucene.standard"
+        },
+        {
+          "type": "token"
+        }
+      ],
+      "handlingFlags": [
+        {
+          "type": "string",
+          "analyzer": "lucene.standard"
+        },
+        {
+          "type": "token"
+        }
+      ],
+      "description": {
+        "type": "string",
+        "analyzer": "lucene.standard"
+      },
+      "attributes": {
+        "type": "document",
+        "dynamic": false,
+        "fields": {
+          "dosageForm": [
+            {
+              "type": "string",
+              "analyzer": "lucene.standard"
+            },
+            {
+              "type": "token"
+            }
+          ],
+          "packageType": [
+            {
+              "type": "string",
+              "analyzer": "lucene.standard"
+            },
+            {
+              "type": "token"
+            }
+          ],
+          "packageDescription": {
+            "type": "string",
+            "analyzer": "lucene.standard"
+          },
+          "presentation": [
+            {
+              "type": "string",
+              "analyzer": "lucene.standard"
+            },
+            {
+              "type": "token"
+            }
+          ],
+          "storageTemperature": [
+            {
+              "type": "string",
+              "analyzer": "lucene.standard"
+            },
+            {
+              "type": "token"
+            }
+          ],
+          "supplyType": [
+            {
+              "type": "string",
+              "analyzer": "lucene.standard"
+            },
+            {
+              "type": "token"
+            }
+          ],
+          "size": [
+            {
+              "type": "string",
+              "analyzer": "lucene.standard"
+            },
+            {
+              "type": "token"
+            }
+          ],
+          "material": [
+            {
+              "type": "string",
+              "analyzer": "lucene.standard"
+            },
+            {
+              "type": "token"
+            }
+          ],
+          "strength": {
+            "type": "token"
+          },
+          "distribution": {
+            "type": "token"
+          },
+          "netContents": {
+            "type": "token"
+          },
+          "packSize": {
+            "type": "token"
+          }
+        }
+      },
+      "category": {
+        "type": "token"
+      },
+      "brandGenericDesignation": {
+        "type": "token"
+      },
+      "sku": [
+        {
+          "type": "token"
+        },
+        {
+          "type": "autocomplete",
+          "tokenization": "edgeGram",
+          "minGrams": 3,
+          "maxGrams": 15,
+          "foldDiacritics": true
+        }
+      ],
+      "productId": [
+        {
+          "type": "token"
+        },
+        {
+          "type": "autocomplete",
+          "tokenization": "edgeGram",
+          "minGrams": 3,
+          "maxGrams": 15,
+          "foldDiacritics": true
+        }
+      ],
+      "sapMaterialNumber": [
+        {
+          "type": "token"
+        },
+        {
+          "type": "autocomplete",
+          "tokenization": "edgeGram",
+          "minGrams": 3,
+          "maxGrams": 15,
+          "foldDiacritics": true
+        }
+      ],
+      "status": {
+        "type": "token"
+      }
+    }
+  },
+  "synonyms": [
+    {
+      "name": "catalog_synonyms",
+      "analyzer": "lucene.standard",
+      "source": {
+        "collection": "synonyms"
+      }
+    }
+  ]
+}

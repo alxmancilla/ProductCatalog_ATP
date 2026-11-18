@@ -8,7 +8,8 @@ import os
 from typing import Mapping
 
 from ..access import public_projection
-from ..pipelines import (INDEX, autocomplete_pipeline, category_counts_pipeline, facet_defs, family_pipeline,
+from ..families import FAMILIES_COLLECTION, family_key
+from ..pipelines import (INDEX, autocomplete_pipeline, category_counts_pipeline, facet_defs, family_best_variants_pipeline, family_pipeline,
                          identifier_query, intent_results_pipeline, keyword_pipeline, keyword_results_pipeline,
                          rank_fusion_pipeline, set_active_indexes, vector_pipeline)
 from ..vectors import vector_to_array
@@ -70,7 +71,7 @@ class AtlasEngine:
             **({'compressors': compressors} if compressors else {}),
         }
         # Two clients = a database-enforced access boundary:
-        #  - public client  (catalog_public_app):  find on products + catalog_meta only. Serves ALL catalog
+        #  - public client  (catalog_public_app):  find on products, product_families + catalog_meta only. Serves ALL catalog
         #    and search queries. It cannot read offers/account lists even if application code is wrong.
         #  - account client (catalog_account_app): additionally find on offers + account_lists. Used ONLY
         #    after the server has resolved an entitled persona.
@@ -85,6 +86,7 @@ class AtlasEngine:
         self.db = self.client[db_name]
         self.account_db = self.accountClient[db_name]
         self.products = self.db['products']
+        self.families = self.db[FAMILIES_COLLECTION]
         self.offers = self.account_db[(profile.get('accountData') or {}).get('collection') or 'offers']
         self.account_products = self.account_db['products']
         # $rankFusion needs MongoDB 8.0+. HYBRID_FUSION=server|app overrides detection.
@@ -107,8 +109,9 @@ class AtlasEngine:
         except Exception:
             doc = None
         if doc and doc.get('search') and doc.get('vector'):
-            set_active_indexes(doc['search'], doc['vector'])
-            self.active_indexes = {'search': doc['search'], 'vector': doc['vector'], 'activatedAt': doc.get('activatedAt'),
+            set_active_indexes(doc['search'], doc['vector'], doc.get('familySearch'))
+            self.active_indexes = {'search': doc['search'], 'vector': doc['vector'], 'familySearch': doc.get('familySearch'),
+                                   'activatedAt': doc.get('activatedAt'),
                                    'previous': doc.get('previous'), 'source': 'catalog_meta.activeIndexes'}
 
     async def _refresh_loop(self, every_s: float):
@@ -127,12 +130,13 @@ class AtlasEngine:
     async def _agg(self, coll, pipeline):
         return await (await coll.aggregate(pipeline)).to_list()
 
-    async def keyword_search(self, q: str = '', category=None, filters=None, page: int = 1, page_size: int = 24, **_):
-        pipeline = keyword_pipeline(self.profile, q=q, category=category, filters=filters, page=page, page_size=page_size)
+    async def keyword_search(self, q: str = '', category=None, filters=None, page: int = 1, page_size: int = 24, after=None, **_):
+        pipeline = keyword_pipeline(self.profile, q=q, category=category, filters=filters, page=page, page_size=page_size, after=after)
         defs = facet_defs(self.profile, category)
-        rows = await self._agg(self.products, pipeline)
+        by_family = bool(family_key(self.profile))
+        rows = await self._agg(self.families if by_family else self.products, pipeline)
         first = rows[0] if rows else {}
-        docs, meta, families = first.get('docs') or [], first.get('meta') or [], first.get('families')
+        docs, meta = first.get('docs') or [], first.get('meta') or []
         m = meta[0] if meta else {'count': {'total': 0}, 'facet': {}}
         count = m.get('count') or {}
         lower = count.get('lowerBound')
@@ -141,15 +145,26 @@ class AtlasEngine:
             'total': int(total),
             'totalIsLowerBound': lower is not None and int(lower) >= 1000,
         }
-        if families is not None:
-            out['familyTotal'] = families[0]['n'] if families else 0
-            out['familyTotalIsLowerBound'] = int(lower or 0) > 400
+        debug = {**_tag(pipeline), 'roundTrips': 1}
+        if by_family and q and docs:
+            # Step 2: most relevant SKU per family on this page (bounded to the page's families).
+            key = family_key(self.profile)
+            vp = family_best_variants_pipeline(self.profile, q, [d[key] for d in docs], category, filters)
+            best = {v[key]: v for v in await self._agg(self.products, vp)}
+            docs = [{**best[d[key]], **{k: d[k] for k in ('score', 'pageToken', 'variantCount', 'variantManufacturers') if k in d}}
+                    if d[key] in best else d for d in docs]
+            debug = {'executedBy': 'MongoDB Atlas', 'roundTrips': 2, 'pipeline': pipeline, 'variantPipeline': vp}
+        if by_family:
+            # Totals, facet counts and pages are per family (product_families); no grouping window.
+            out['familyTotal'], out['familyTotalIsLowerBound'] = out['total'], out['totalIsLowerBound']
         out.update({
-            'items': [{'doc': {k: v for k, v in d.items() if k != 'score'}, 'score': d.get('score') if q else None} for d in docs],
+            'items': [{'doc': {k: v for k, v in d.items() if k not in ('score', 'pageToken')}, 'score': d.get('score') if q else None}
+                      for d in docs],
+            'nextPageToken': docs[-1].get('pageToken') if len(docs) == page_size else None,
             'facets': [{**d, 'buckets': [{'value': str(b['_id']), 'count': b['count']}
                                          for b in ((m.get('facet') or {}).get(f'f{i}') or {}).get('buckets', [])]}
                        for i, d in enumerate(defs)],
-            'debug': {**_tag(pipeline), 'roundTrips': 1},
+            'debug': debug,
         })
         return out
 

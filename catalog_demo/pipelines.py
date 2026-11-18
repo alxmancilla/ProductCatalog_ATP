@@ -12,16 +12,19 @@ from .profile import all_facet_paths, autocomplete_paths, facet_fields_for, sear
 # Base names; deployed indexes are versioned as `<base>_<definitionHash>` (see scripts/create_indexes.py).
 SEARCH_INDEX_BASE = os.environ.get('ATLAS_SEARCH_INDEX') or 'catalog_search'
 VECTOR_INDEX_BASE = os.environ.get('ATLAS_VECTOR_INDEX') or 'catalog_vector'
+FAMILY_SEARCH_INDEX_BASE = os.environ.get('ATLAS_FAMILY_SEARCH_INDEX') or 'catalog_family_search'
 # Active index names used by every query builder. The Atlas engine sets these from the
 # `catalog_meta` pointer document (blue/green cutover); mock mode keeps the base names.
-INDEX = {'search': SEARCH_INDEX_BASE, 'vector': VECTOR_INDEX_BASE}
+INDEX = {'search': SEARCH_INDEX_BASE, 'vector': VECTOR_INDEX_BASE, 'familySearch': FAMILY_SEARCH_INDEX_BASE}
 
 
-def set_active_indexes(search: str | None = None, vector: str | None = None, **_) -> None:
+def set_active_indexes(search: str | None = None, vector: str | None = None, familySearch: str | None = None, **_) -> None:
     if search:
         INDEX['search'] = search
     if vector:
         INDEX['vector'] = vector
+    if familySearch:
+        INDEX['familySearch'] = familySearch
 
 
 def versioned_index_name(base: str, definition: dict) -> str:
@@ -133,46 +136,94 @@ def facet_defs(profile: dict, category: str | None) -> list[dict]:
     return facet_fields_for(profile, category)
 
 
-# Max SKUs considered when grouping keyword results into product families.
-FAMILY_WINDOW = 400
+def _filter_match_expr(filters: dict | None) -> dict | None:
+    """Number of active filters a variant satisfies (array-aware), used to pick the card's variant."""
+    terms = []
+    for path, values in (filters or {}).items():
+        if values:
+            field = f'${path}'
+            as_array = {'$cond': [{'$isArray': field}, field, [field]]}
+            terms.append({'$cond': [{'$gt': [{'$size': {'$setIntersection': [as_array, list(values)]}}, 0]}, 1, 0]})
+    return {'$add': terms} if terms else None
+
+
+def family_variant_lookup(profile: dict, filters: dict | None = None, products_collection: str = 'products') -> dict:
+    """
+    For each family on the page, the variant shown on its card: the active SKU matching the most active
+    filters (a family matches a filter when ANY variant does), ties broken by SKU. Served by {productId, _id}.
+    """
+    key = (profile.get('search') or {}).get('collapseField')
+    match_expr = _filter_match_expr(filters)
+    return {'$lookup': {
+        'from': products_collection, 'localField': '_id', 'foreignField': key, 'as': 'variant',
+        'pipeline': [
+            {'$match': {'status': 'active'}},
+            *([{'$addFields': {'_filterMatches': match_expr}}, {'$sort': {'_filterMatches': -1, '_id': 1}}] if match_expr
+              else [{'$sort': {'_id': 1}}]),
+            {'$limit': 1},
+            {'$project': public_projection(profile)},
+        ],
+    }}
 
 
 def keyword_pipeline(profile: dict, q: str | None = None, category: str | None = None, filters: dict | None = None,
-                     page: int = 1, page_size: int = 24, **_) -> list[dict]:
+                     page: int = 1, page_size: int = 24, after: str | None = None, **_) -> list[dict]:
     """
     Results + facet counts + total in ONE round trip: $search with the facet collector, then
-    $facet splits (a) the page of product FAMILIES (SKUs grouped by collapseField, e.g. productId),
-    (b) the family count and (c) $$SEARCH_META (facet buckets + SKU count).
+    $facet splits the page of documents from $$SEARCH_META (facet buckets + count).
+
+    With a collapseField (e.g. productId) this runs on `product_families` (one document per family, see
+    families.py), so totals, facet counts and paging are per family with no grouping window. Pages use
+    $skip, or `after` (a searchSequenceToken from the previous page) for cursor paging via searchAfter.
     """
     defs = facet_defs(profile, category)
     facets = {f'f{i}': {'type': 'string', 'path': d['path'], 'numBuckets': 25} for i, d in enumerate(defs)}
     key = (profile.get('search') or {}).get('collapseField')
-    page_stages = [{'$skip': (page - 1) * page_size}, {'$limit': page_size}]
+    page_stages = [{'$limit': page_size}] if after else [{'$skip': (page - 1) * page_size}, {'$limit': page_size}]
     if key:
         docs = [
-            {'$limit': FAMILY_WINDOW},
-            {'$group': {'_id': f'${key}', 'top': {'$first': '$$ROOT'}, 'variantCount': {'$sum': 1}, 'variantManufacturers': {'$addToSet': '$manufacturer'}}},
-            {'$sort': {'top.score': -1, '_id': 1} if q else {'top.title': 1, '_id': 1}},
             *page_stages,
-            {'$replaceWith': {'$mergeObjects': ['$top', {'variantCount': '$variantCount', 'variantManufacturers': '$variantManufacturers'}]}},
-            {'$project': {**public_projection(profile), 'score': 1, 'variantCount': 1, 'variantManufacturers': 1}},
+            family_variant_lookup(profile, filters),
+            {'$unwind': '$variant'},
+            {'$replaceWith': {'$mergeObjects': ['$variant', {'score': '$score', 'pageToken': '$pageToken', 'variantCount': '$variantCount',
+                                                             'variantManufacturers': '$variantManufacturers'}]}},
         ]
     else:
-        docs = [*page_stages, {'$project': {**public_projection(profile), 'score': 1}}]
+        docs = [*page_stages, {'$project': {**public_projection(profile), 'score': 1, 'pageToken': 1}}]
     return [
         {'$search': {
-            'index': INDEX['search'],
+            'index': INDEX['familySearch'] if key else INDEX['search'],
             'facet': {'operator': search_operator(profile, q=q, category=category, filters=filters), 'facets': facets},
             # lowerBound is exact up to 1,000 matches and approximate above — cheaper than an exact total.
             'count': {'type': 'lowerBound', 'threshold': 1000},
             **({} if q else {'sort': {'title': 1}}),
+            **({'searchAfter': after} if after else {}),
         }},
-        {'$addFields': {'score': {'$meta': 'searchScore'}}},
+        {'$addFields': {'score': {'$meta': 'searchScore'}, 'pageToken': {'$meta': 'searchSequenceToken'}}},
         {'$facet': {
             'docs': docs,
-            **({'families': [{'$limit': FAMILY_WINDOW}, {'$group': {'_id': f'${key}'}}, {'$count': 'n'}]} if key else {}),
             'meta': [{'$replaceWith': '$$SEARCH_META'}, {'$limit': 1}],
         }},
+    ]
+
+
+def family_best_variants_pipeline(profile: dict, q: str, family_ids: list[str], category: str | None = None,
+                                  filters: dict | None = None) -> list[dict]:
+    """
+    Second step of keyword search (only when there is a query): the most relevant active SKU of each family
+    on the current page. Same operator as the SKU-level search, restricted with `in` to the page's families
+    (≤ page size), so it never scans beyond them. Families with no SKU matching every filter keep the
+    variant chosen by family_variant_lookup().
+    """
+    key = (profile.get('search') or {}).get('collapseField')
+    op = search_operator(profile, q=q, category=category, filters=filters)
+    op['compound']['filter'] = [*op['compound']['filter'], {'in': {'path': key, 'value': list(family_ids)}}]
+    return [
+        {'$search': {'index': INDEX['search'], **op}},
+        {'$limit': 400},
+        {'$group': {'_id': f'${key}', 'variant': {'$first': '$$ROOT'}}},
+        {'$replaceWith': '$variant'},
+        {'$project': public_projection(profile)},
     ]
 
 

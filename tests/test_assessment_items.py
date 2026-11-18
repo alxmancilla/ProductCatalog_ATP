@@ -105,14 +105,15 @@ def test_content_addressed_index_names(masters):
 def test_active_pointer_changes_every_stage(masters):
     before = dict(P.INDEX)
     try:
-        P.set_active_indexes('catalog_search_v2', 'catalog_vector_v2')
+        P.set_active_indexes('catalog_search_v2', 'catalog_vector_v2', 'catalog_family_search_v2')
         s = json.dumps([
             P.keyword_pipeline(masters, q='x'), P.keyword_results_pipeline(masters, q='x'), P.autocomplete_pipeline(masters, 'x'),
             P.vector_pipeline(masters, [0]),
             P.rank_fusion_pipeline(masters, q='x', query_vector=[0], intents=[{'path': 'category', 'value': 'otc'}]),
         ], separators=(',', ':'))
-        assert not re.search(r'"index":"catalog_(search|vector)"', s)
-        assert s.count('catalog_search_v2') == 5
+        assert not re.search(r'"index":"catalog_(search|vector|family_search)"', s)
+        assert s.count('catalog_family_search_v2') == 1  # keyword/browse runs on product_families
+        assert s.count('catalog_search_v2') == 4
         assert s.count('catalog_vector_v2') == 2
     finally:
         P.set_active_indexes(**before)

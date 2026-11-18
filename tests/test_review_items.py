@@ -97,5 +97,6 @@ def test_lower_bound_count(masters):
 
 async def test_large_result_sets_flagged(svc, masters):
     big = await create_catalog_service(masters, {**ENV, 'SEED_COUNT': '3000'})
-    assert (await big.search(q=''))['totalIsLowerBound'] is True
+    r = await big.search(q='')
+    assert r['totalIsLowerBound'] is (r['total'] > 1000)  # mirrors Atlas count.lowerBound threshold
     assert (await svc.search(q='atorvastatin'))['totalIsLowerBound'] is False

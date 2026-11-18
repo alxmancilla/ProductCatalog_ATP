@@ -70,8 +70,10 @@ async def main():
         a = eng.active_indexes
         ensure(a['source'] == 'catalog_meta.activeIndexes', a['source'])
         r = await svc.search(q='syringe')
-        ensure(a['search'] in json.dumps(r['debug']['pipeline'], default=str), 'pipeline not using active search index')
-        return f"search={a['search']}, vector={a['vector']}"
+        shown = json.dumps(r['debug'], default=str)
+        ensure(a['familySearch'] in json.dumps(r['debug']['pipeline'], default=str), 'keyword pipeline not using active family search index')
+        ensure(a['search'] in shown, 'variant step not using active search index')
+        return f"search={a['search']}, vector={a['vector']}, familySearch={a['familySearch']}"
     await check('blue/green: app queries the active versioned indexes', blue_green)
 
     async def version():
@@ -189,10 +191,23 @@ async def main():
 
     async def families():
         r = await ux.find(q='atorvastatin')
-        ensure(r['strategy']['id'] == 'keyword' and r['familyTotal'] < r['total'] and len({i['productId'] for i in r['items']}) == len(r['items']),
+        ensure(r['strategy']['id'] == 'keyword' and r['familyTotal'] == r['total'] and len({i['productId'] for i in r['items']}) == len(r['items']),
                'not grouped')
-        return f"{r['familyTotal']} products / {r['total']} SKUs; top \"{r['items'][0]['title']}\" ({r['items'][0].get('variantCount', 1)} options)"
-    await check('UX: keyword results grouped into families (one round trip)', families)
+        # Every family is reachable by paging (no grouping window), with $skip and with searchAfter.
+        seen, page = [], 1
+        while (p := await svc.search(q='', page=page))['items']:
+            seen += [i['productId'] for i in p['items']]
+            page += 1
+        cursor, token = [], None
+        while True:
+            p = await svc.search(q='', after=token)
+            cursor += [i['productId'] for i in p['items']]
+            if not (token := p['nextPageToken']):
+                break
+        ensure(len(set(seen)) == len(seen) == p['familyTotal'] and cursor == seen, f'paging reached {len(set(seen))} of {p["familyTotal"]}')
+        return (f"{r['familyTotal']} products; top \"{r['items'][0]['title']}\" ({r['items'][0].get('variantCount', 1)} options); "
+                f"browse paging reaches all {len(seen)} families ($skip = searchAfter)")
+    await check('UX: keyword results grouped into families, every family reachable by paging', families)
 
     async def routing():
         a = await ux.find(q='4100001')

@@ -12,6 +12,7 @@ from _common import arg, flag, writer_uri
 from catalog_demo.catalog import embed_products
 from catalog_demo.embed import create_embedder
 from catalog_demo.engines.atlas import db_name_for
+from catalog_demo.families import FAMILIES_COLLECTION, build_family_docs
 from catalog_demo.generate import generate_catalog
 from catalog_demo.pipelines import product_indexes, synonym_docs
 from catalog_demo.profile import load_profile
@@ -71,6 +72,12 @@ async def main():
         syn = synonym_docs(profile)
         if syn:
             await db.synonyms.insert_many(syn)
+        # One search document per product family (keyword search/browse pages over these; see families.py).
+        families = build_family_docs(profile, products)
+        await db[FAMILIES_COLLECTION].delete_many({})
+        if families:
+            await db[FAMILIES_COLLECTION].insert_many(families, ordered=False)
+        print(f'Built {len(families)} product families in {FAMILIES_COLLECTION}.')
 
         # _id is the SKU, so no separate sku index (it would duplicate the built-in _id index).
         current = [i['name'] for i in await (await db.products.list_indexes()).to_list()]

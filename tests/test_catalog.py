@@ -222,8 +222,12 @@ def test_keyword_pipeline_one_round_trip(masters):
     assert len(pipe[0]['$search']['facet']['operator']['compound']['should']) <= 8
     facet = pipe[-1]['$facet']
     assert facet['meta'][0] == {'$replaceWith': '$$SEARCH_META'}
-    assert any((st.get('$group') or {}).get('_id') == '$productId' for st in facet['docs'])
-    proj = facet['docs'][-1]['$project']
+    # Runs on product_families (one doc per family): no $group window; the card's variant comes from a $lookup.
+    assert pipe[0]['$search']['index'].startswith('catalog_family_search')
+    assert not any('$group' in st for st in facet['docs'])
+    lookup = next(st['$lookup'] for st in facet['docs'] if '$lookup' in st)
+    assert (lookup['from'], lookup['localField'], lookup['foreignField']) == ('products', '_id', 'productId')
+    proj = lookup['pipeline'][-1]['$project']
     for f in masters['visibility']['restrictedFields']:
         assert f['key'] not in proj
     assert 'embedding' not in proj

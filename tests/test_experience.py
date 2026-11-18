@@ -39,7 +39,7 @@ async def test_family_access_boundary_and_in_stock(ux):
 async def test_keyword_results_grouped_into_families(ux):
     r = await ux.find(q='atorvastatin')
     assert r['strategy']['id'] == 'keyword'
-    assert r['familyTotal'] < r['total']
+    assert r['familyTotal'] == r['total'] == len(r['items'])  # totals are per family
     assert len({i['productId'] for i in r['items']}) == len(r['items'])
     assert any((i.get('variantCount') or 0) > 1 for i in r['items'])
 
