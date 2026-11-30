@@ -1,13 +1,16 @@
 """
 Server-side visibility rules driven by the retailer profile.
-The browser never receives restricted values unless the (demo) persona's role allows it.
-In production this decision must come from a verified identity/entitlement service, not a header.
+The browser never receives restricted values unless the persona's role allows it.
+The persona is either a demo persona (AUTH_MODE=demo) or one built from a verified OIDC token (identity.py).
 """
 from __future__ import annotations
 
 
-def resolve_persona(profile: dict, persona_id: str | None) -> dict:
-    found = next((p for p in profile['personas'] if p['id'] == persona_id), None)
+def resolve_persona(profile: dict, persona: str | dict | None) -> dict:
+    """A resolved persona (dict, e.g. from a verified token) as-is; otherwise a demo persona id, defaulting to public."""
+    if isinstance(persona, dict):
+        return persona
+    found = next((p for p in profile['personas'] if p['id'] == persona), None)
     return found or next(p for p in profile['personas'] if not (profile['roles'].get(p['role']) or {}).get('accountFields'))
 
 
@@ -45,10 +48,12 @@ def shape_product(profile: dict, doc: dict, persona: dict, offer: dict | None) -
 def access_summary(profile: dict, persona: dict) -> dict:
     allowed = can_see_account_fields(profile, persona)
     labels = ', '.join(f['label'] for f in profile['visibility']['restrictedFields'])
+    verified = persona.get('authStatus') == 'verified'
     return {
         'persona': {'id': persona['id'], 'label': persona['label'], 'role': persona['role'],
-                    'roleLabel': profile['roles'][persona['role']]['label']},
+                    'roleLabel': profile['roles'][persona['role']]['label'], 'authStatus': persona.get('authStatus') or 'demo'},
         'restrictedFieldsVisible': allowed,
-        'note': (f"Showing configured account fields for demo account {persona.get('accountId')}. Demo persona switch — not real authentication."
+        'note': ((f"Showing configured account fields for verified account {persona.get('accountId')}." if verified else
+                  f"Showing configured account fields for demo account {persona.get('accountId')}. Demo persona switch — not real authentication.")
                  if allowed else f'Restricted fields ({labels}) are not returned for this persona.'),
     }

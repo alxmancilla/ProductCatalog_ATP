@@ -55,6 +55,16 @@ def validate_profile(p: dict) -> list[str]:
             problems.append(f"persona {persona['id']} needs accountId")
     if not any(not _role(p, x['role']).get('accountFields') for x in p['personas']):
         problems.append('at least one public persona is required')
+    identity = p.get('identity')
+    if identity:
+        for status, role in (identity.get('statusRoles') or {}).items():
+            if role not in p['roles']:
+                problems.append(f'identity.statusRoles.{status} references unknown role {role}')
+        unmapped = identity.get('unmappedRole')
+        if unmapped not in p['roles'] or _role(p, unmapped).get('accountFields'):
+            problems.append('identity.unmappedRole must be an existing role without account fields')
+        if not (identity.get('claims') or {}).get('accountId'):
+            problems.append('identity.claims.accountId is required')
     for f in p['visibility'].get('restrictedFields') or []:
         if f['key'] in p['visibility']['publicProductFields']:
             problems.append(f"restricted field {f['key']} is also listed as public")

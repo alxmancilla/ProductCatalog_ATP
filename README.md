@@ -14,7 +14,7 @@ Requires Python ≥ 3.11 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync                                   # pymongo, FastAPI, uvicorn, httpx
-uv run pytest                             # 105 focused checks
+uv run pytest                             # 111 focused checks
 uv run scripts/sap_sync.py                # dry-run a sample SAP material-master delta
 uv run python -m catalog_demo.server      # http://localhost:3000  (Masters, mock mode; API docs at /api/docs)
 PROFILE=northwind-outdoor uv run python -m catalog_demo.server
@@ -66,7 +66,7 @@ If you change the embedding provider, run steps 3–4 again, because the vector 
                                                      profiles/<retailer>/profile.json ───────────▶  Browser UI (public/)
 ```
 
-**Data flow:** profile + synthetic templates → generator → validated product documents → embedding text (public fields only) → embeddings → `products`. Offers are generated per fictional account → `offers`. At query time, the browser sends a demo persona header. The server resolves persona → role → entitlement from the profile, runs Atlas queries that project **public fields only**, and adds `offers` fields only when the role allows it.
+**Data flow:** profile + synthetic templates → generator → validated product documents → embedding text (public fields only) → embeddings → `products`. Offers are generated per fictional account → `offers`. At query time, the server identifies the caller (`identity.py`): from the demo persona header (`AUTH_MODE=demo`) or from a verified OIDC bearer token (`AUTH_MODE=oidc`, see `docs/SECURITY_AND_OPERATIONS.md`). It resolves persona → role → entitlement from the profile, runs Atlas queries that project **public fields only**, and adds `offers` fields only when the role allows it.
 
 **Stack choice:** Python with FastAPI, the official `pymongo` driver (≥ 4.13, using its native async `AsyncMongoClient`; BSON float32 vectors need ≥ 4.10) and `httpx` for the Voyage and LLM APIs, plus a vanilla HTML/JS front end with no build step. Pipelines are plain Python dicts that read almost exactly like the MQL in the Atlas docs. Python code paths below are relative to `catalog_demo/`.
 
@@ -169,6 +169,8 @@ Reranking adds about 250 ms per query (15 candidates → 5). For smart search, t
 catalog_demo/
   jsutil.py          JS-compatible helpers (String(), toFixed, Math.round, JSON.stringify, localeCompare)
   env.py profile.py schema.py text.py embed.py generate.py vectors.py fusion.py access.py evaluate.py
+  identity.py        who is calling: demo persona header or verified OIDC token → persona
+  audit.py           one JSON audit line per request that returns account fields
   pipelines.py       Atlas Search / Vector Search index definitions + aggregation pipelines
   engines/mock.py    in-memory simulation (labeled SIMULATED)
   engines/atlas.py   real Atlas queries; two least-privilege clients; blue/green index pointer
@@ -188,12 +190,13 @@ scripts/  tests/
 | `profiles/northwind-outdoor/` | Compact fictional non-pharma profile |
 | `catalog_demo/` | profile loader, generator, validator, embeddings, pipelines, Atlas & mock engines, access rules, FastAPI server |
 | `scripts/` | `seed.py` (`--count`, `--dry-run`), `create_indexes.py`, `build_families.py`, `backfill_embedding_text.py`, `print_indexes.py`, `eval_semantic.py`, `sap_sync.py`, `atlas_smoke.py` |
-| `tests/` | 105 pytest checks |
+| `tests/` | 111 pytest checks |
 | `public/` | Demo UI (accessible labels, ARIA combobox autocomplete, loading/empty/error states) |
 | `atlas/masters-pharma/` | Generated index, validator, and synonym definitions (1024-dim Voyage and 512-dim local vector indexes; regenerate with `print_indexes.py`) |
 | `docs/DEMO_SCRIPT.md` | 6-minute presenter script |
+| `docs/PRESENTATION_15MIN.md`, `docs/presentation_15min.html` | 15-minute prospect presentation (Masters) and its self-contained HTML slide deck |
 | `docs/PROFILE_GUIDE.md` | How to reuse for another retailer |
-| `docs/SECURITY_AND_OPERATIONS.md` | Least-privilege DB users (database-enforced price boundary) and blue/green search-index deployment |
+| `docs/SECURITY_AND_OPERATIONS.md` | Least-privilege DB users (database-enforced price boundary), blue/green search-index deployment, verified identity (`AUTH_MODE=oidc`) and the price-access audit log |
 | `docs/SAP_AND_RAG.md` | SAP source-of-record mapping and sync, Elasticsearch/Cosmos → Atlas target architecture, RAG design |
 | `catalog_demo/sync/source_sync.py`, `scripts/sap_sync.py`, `profiles/masters-pharma/sap-delta.sample.json` | SAP delta → validated upserts, selective re-embedding, discontinue |
 | `catalog_demo/rag.py` | Optional RAG: hybrid retrieval (RRF), grounded prompt, citation verification |
@@ -269,6 +272,7 @@ The history below was measured with the earlier Node.js version, before the port
   - **Family page in one round trip:** `familyPipeline()` uses `$match` + `$lookup` into offers, and the `$lookup` uses the `account_sku` index with no collection scan. The `$lookup` is **only added for entitled accounts** (tested).
   - **No in-memory sort on the family page:** `{productId: 1, _id: 1}` replaces `{productId: 1}`.
   - **Connection settings:** `minPoolSize: 2` and `zlib` compression, both configurable, with the reasoning in comments.
+  - **Query timeout:** every app query has a 5 s operation timeout (`timeoutMS`, sent to the server as `maxTimeMS`; `MONGODB_TIMEOUT_MS`, `0` disables it). A timed-out request returns HTTP 504.
   - **Schema versioning:** `schemaVersion` (int) is required on `products`, `offers` and `account_lists`.
   - **Bounded account lists:** `account_lists` has a validator, and its `items` array is capped with `maxItems`. Verified on Atlas: a 60-item list is rejected.
   - **Browse sort by title:** browse now sorts by the token-indexed `title` that cards display.
@@ -294,14 +298,14 @@ The history below was measured with the earlier Node.js version, before the port
 - The mock lexical scorer approximates BM25, phrase, prefix, and synonyms. Atlas scores and orderings will differ. Fuzzy matching is only in Atlas mode.
 - Facet counts use standard (non drill-sideways) faceting: once you select a value, other values of that same facet disappear.
 - The evaluation set is small and synthetic. A 700- or 15,000-SKU synthetic seed **does not prove production performance or relevance**.
-- Persona switching is a demo header, **not authentication**.
+- Persona switching (`AUTH_MODE=demo`, the default) is a demo header, **not authentication**. `AUTH_MODE=oidc` verifies bearer tokens, but it has only been tested with locally signed test tokens, not a real identity provider, and the UI has no sign-in flow. The claim names (`account_id`, `license_status`) are placeholders.
 - **To verify on first Atlas run:** that `$rankFusion` returns `scoreDetails.details[].inputPipelineName/rank` as used for the "retrieved via" labels (the results don't depend on it); that `binData` vectors index correctly with your driver version (PyMongo ≥ 4.10); and that `$search` `sort` (browse mode, no query) is accepted together with the `facet` collector on your cluster version. If it isn't, drop `sort` for browse or sort with `$sort` inside the `docs` branch.
 - SAP integration is simulated: the `ZZ_*` field names are assumptions, and no SAP connection exists. RAG generation was only exercised with the template fallback and a stub LLM. No real LLM has been evaluated.
 
 ## Production considerations — decisions to validate with the retailer
 
 1. **Upstream sync:** systems of record (ERP, PIM, pricing, accounts) and their update latency. Batch vs CDC (Kafka/Debezium, Atlas Stream Processing) into `products` and `offers` projections. Conflict and ownership rules per field. Atlas does not sync these systems automatically.
-2. **Identity and entitlement:** how license verification (state and DEA status, where relevant) maps to roles. Enforce it server-side from verified tokens. Consider separate API scopes or databases, field-level encryption, and audit logging for price access.
+2. **Identity and entitlement:** how license verification (state and DEA status, where relevant) maps to roles. Token verification, claim → role mapping and an audit line per price access are implemented (`AUTH_MODE=oidc`); still to decide: the identity provider, the real claim names, the browser sign-in flow, where audit lines are stored, and whether to add separate API scopes or field-level encryption.
 3. **Pricing and inventory rules:** contract tiers, GPO pricing, price effective dates, allocation, the meaning of each quantity band, and whether "availability" may be shown before checkout. The demo's prices are random synthetic values.
 4. **Regulated attributes:** the authoritative sources for NDC, schedules, storage, and hazardous classifications. Exact identifiers and these attributes must never be inferred from vectors. Keep the clinical-intent guardrail and get compliance review of all copy.
 5. **Embeddings:** model choice and dimensions, cost, refresh on content change, re-embedding on model upgrades, multilingual needs, and whether Atlas automated embeddings (currently Preview) become an option once GA.

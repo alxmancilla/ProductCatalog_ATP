@@ -79,13 +79,18 @@ async function boot() {
   $('#ragBadge').textContent = state.status.ragLabel;
   $('#tabAsk').hidden = !p.rag?.enabled;
   $('#reorderLabel').textContent = p.reorder?.label || 'Reorder list';
-  $('#personaSelect').innerHTML = p.personas.map((x) => `<option value="${esc(x.id)}">${esc(x.label)} — ${esc(x.roleLabel)}</option>`).join('');
-  $('#personaSelect').addEventListener('change', (e) => {
-    state.persona = e.target.value;
-    updateAccountUi();
-    run();
-    if ($('#detail').open && state.lastFamily) openFamily(state.lastFamily, state.lastSku);
-  });
+  if (state.status.authMode === 'oidc') {
+    // The server ignores the demo persona header; this UI has no sign-in flow, so it shows public content.
+    $('#personaBox').innerHTML = `<span class="tag">Sign-in required for prices · ${esc(state.status.authLabel)}</span>`;
+  } else {
+    $('#personaSelect').innerHTML = p.personas.map((x) => `<option value="${esc(x.id)}">${esc(x.label)} — ${esc(x.roleLabel)}</option>`).join('');
+    $('#personaSelect').addEventListener('change', (e) => {
+      state.persona = e.target.value;
+      updateAccountUi();
+      run();
+      if ($('#detail').open && state.lastFamily) openFamily(state.lastFamily, state.lastSku);
+    });
+  }
   $('#presenterToggle').addEventListener('change', (e) => setPresenter(e.target.checked));
   state.rerank = { ...(state.status?.reranker?.defaults || {}) };
   $('#rerankModel').textContent = state.status?.reranker ? `(${state.status.reranker.id.replace(/^voyage:/, '')})` : '';

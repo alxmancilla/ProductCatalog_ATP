@@ -16,9 +16,11 @@ from urllib.parse import unquote
 from fastapi import FastAPI, Request
 from fastapi.responses import Response
 
+from . import audit
 from .catalog import CatalogService, create_catalog_service
 from .env import PUBLIC_DIR, load_env_file
 from .experience import Experience, create_experience
+from .identity import Identity, create_identity
 from .jsutil import dumps
 from .profile import facet_fields_for, load_profile, public_profile
 from .rag import Rag, create_generator, create_rag
@@ -33,17 +35,19 @@ class Context:
     rag: Rag
     ux: Experience
     allowed_filter_paths: set
+    identity: Identity
 
 
-async def create_context(env: Mapping[str, str] | None = None) -> Context:
+async def create_context(env: Mapping[str, str] | None = None, jwks_client=None) -> Context:
     env = os.environ if env is None else env
     profile = load_profile(env.get('PROFILE'))
+    identity = create_identity(profile, env, jwks_client)
     svc = await create_catalog_service(profile, env)
     rag = create_rag(profile, svc, create_generator(env))
-    svc.set_status(ragLabel=rag.label, ragSimulated=rag.simulated)
+    svc.set_status(ragLabel=rag.label, ragSimulated=rag.simulated, authMode=identity.mode, authLabel=identity.label)
     ux = create_experience(profile, svc, rag)
     allowed = {f['path'] for c in profile['categories'] for f in facet_fields_for(profile, c['id'])}
-    return Context(profile, svc, rag, ux, allowed)
+    return Context(profile, svc, rag, ux, allowed, identity)
 
 
 def send(code: int, body) -> Response:
@@ -82,7 +86,7 @@ def build_app(ctx: Context | None = None, env: Mapping[str, str] | None = None) 
             app.state.ctx = await create_context(env)
             s = app.state.ctx.svc.status
             print(f"\n{s['retailer']} catalog demo (Python)\n  data mode: {s['mode']} | search: {s['searchLabel']}\n"
-                  f"  vector:    {s['vectorLabel']}\n  rag:       {s['ragLabel']}\n", flush=True)
+                  f"  vector:    {s['vectorLabel']}\n  rag:       {s['ragLabel']}\n  auth:      {s['authLabel']}\n", flush=True)
         yield
         await app.state.ctx.svc.engine.close()
 
@@ -93,17 +97,22 @@ def build_app(ctx: Context | None = None, env: Mapping[str, str] | None = None) 
     async def guard(request: Request, call_next):
         if request.method != 'GET':
             return send(405, {'error': 'Read-only demo API'})
+        audit_token = audit.begin(request.url.path)
         try:
             return await call_next(request)
         except Exception as err:  # noqa: BLE001
             traceback.print_exc()
+            if getattr(err, 'timeout', False):  # PyMongoError.timeout: operation exceeded MONGODB_TIMEOUT_MS
+                return send(504, {'error': 'The catalog query took too long. Please try again.', 'detail': str(err)})
             return send(500, {'error': 'The catalog service hit an error. Check the server log.', 'detail': str(err)})
+        finally:
+            audit.end(audit_token)
 
     def c(request: Request) -> Context:
         return request.app.state.ctx
 
-    def persona(request: Request) -> str | None:
-        return request.headers.get('x-demo-persona') or request.query_params.get('persona') or None
+    async def persona(request: Request) -> dict:
+        return await c(request).identity.resolve(request.headers, request.query_params)
 
     @app.get('/api/profile')
     async def profile_(request: Request):
@@ -120,7 +129,7 @@ def build_app(ctx: Context | None = None, env: Mapping[str, str] | None = None) 
     @app.get('/api/search')
     async def search(request: Request):
         ctx = c(request)
-        return send(200, await ctx.svc.search(**_parse(ctx, request), persona_id=persona(request),
+        return send(200, await ctx.svc.search(**_parse(ctx, request), persona=await persona(request),
                                               after=request.query_params.get('after') or None))
 
     @app.get('/api/autocomplete')
@@ -130,15 +139,15 @@ def build_app(ctx: Context | None = None, env: Mapping[str, str] | None = None) 
     @app.get('/api/find')
     async def find(request: Request):
         ctx = c(request)
-        return send(200, await ctx.ux.find(**_parse(ctx, request), persona_id=persona(request), rerank=_rerank_param(request)))
+        return send(200, await ctx.ux.find(**_parse(ctx, request), persona=await persona(request), rerank=_rerank_param(request)))
 
     @app.get('/api/reorder')
     async def reorder(request: Request):
-        return send(200, await c(request).ux.reorder(persona_id=persona(request)))
+        return send(200, await c(request).ux.reorder(persona=await persona(request)))
 
     @app.get('/api/families/{product_id:path}')
     async def family(request: Request, product_id: str):
-        r = await c(request).ux.family(unquote(product_id.split('/')[-1]), persona_id=persona(request),
+        r = await c(request).ux.family(unquote(product_id.split('/')[-1]), persona=await persona(request),
                                        sku=request.query_params.get('sku') or None)
         return send(200, r) if r else send(404, {'error': 'Product family not found'})
 
@@ -146,19 +155,19 @@ def build_app(ctx: Context | None = None, env: Mapping[str, str] | None = None) 
     async def ask(request: Request):
         ctx = c(request)
         p = _parse(ctx, request)
-        return send(200, await ctx.rag.ask(q=p['q'], category=p['category'], filters=p['filters'], persona_id=persona(request),
+        return send(200, await ctx.rag.ask(q=p['q'], category=p['category'], filters=p['filters'], persona=await persona(request),
                                            rerank=_rerank_param(request)))
 
     @app.get('/api/semantic')
     async def semantic(request: Request):
         ctx = c(request)
         p = _parse(ctx, request)
-        return send(200, await ctx.svc.semantic(q=p['q'], category=p['category'], filters=p['filters'], persona_id=persona(request),
+        return send(200, await ctx.svc.semantic(q=p['q'], category=p['category'], filters=p['filters'], persona=await persona(request),
                                                  rerank=_rerank_param(request)))
 
     @app.get('/api/products/{sku:path}')
     async def product(request: Request, sku: str):
-        r = await c(request).svc.product(unquote(sku.split('/')[-1]), persona(request))
+        r = await c(request).svc.product(unquote(sku.split('/')[-1]), await persona(request))
         return send(200, r) if r else send(404, {'error': 'Product not found'})
 
     @app.get('/api/under-the-hood')
@@ -181,9 +190,9 @@ def build_app(ctx: Context | None = None, env: Mapping[str, str] | None = None) 
     return app
 
 
-async def create_app(env: Mapping[str, str] | None = None) -> dict:
+async def create_app(env: Mapping[str, str] | None = None, jwks_client=None) -> dict:
     """Build the app with an already-initialised context (used by tests and scripts)."""
-    ctx = await create_context(env)
+    ctx = await create_context(env, jwks_client)
     return {'app': build_app(ctx), 'svc': ctx.svc, 'profile': ctx.profile, 'rag': ctx.rag, 'ux': ctx.ux}
 
 

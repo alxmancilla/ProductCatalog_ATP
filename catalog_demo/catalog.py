@@ -9,6 +9,7 @@ import time
 from datetime import datetime, timezone
 from typing import Mapping
 
+from . import audit
 from .access import access_summary, can_see_account_fields, resolve_persona, shape_product
 from .embed import check_embedding_compatibility, create_embedder, create_reranker
 from .engines.mock import create_mock_engine
@@ -148,6 +149,9 @@ class CatalogService:
             offers = prefetched_offers
         else:
             offers = await self.engine.get_offers(persona['accountId'], [i['doc']['sku'] for i in items])
+        returned = [i['doc']['sku'] for i in items if i['doc']['sku'] in offers]
+        if returned:
+            audit.record_account_fields(persona, returned)
         out = []
         for i in items:
             doc = i['doc']
@@ -187,8 +191,8 @@ class CatalogService:
         }
 
     async def search(self, q: str = '', category: str | None = None, filters: dict | None = None, page: int = 1,
-                     persona_id: str | None = None, after: str | None = None) -> dict:
-        persona = resolve_persona(self.profile, persona_id)
+                     persona: str | dict | None = None, after: str | None = None) -> dict:
+        persona = resolve_persona(self.profile, persona)
         if q and self.is_identifier(q):
             return await self._identifier_lookup(q, persona)
         r = await self.engine.keyword_search(q=q, category=category, filters=filters or {}, page=page, page_size=24, after=after)
@@ -207,9 +211,9 @@ class CatalogService:
         return next((t for t in (self.profile.get('contentPolicy') or {}).get('semanticBlockedTerms') or [] if t in lower), None)
 
     async def semantic(self, q: str = '', category: str | None = None, filters: dict | None = None,
-                       persona_id: str | None = None, limit: int = 12, rerank: bool | None = None) -> dict:
+                       persona: str | dict | None = None, limit: int = 12, rerank: bool | None = None) -> dict:
         filters = filters or {}
-        persona = resolve_persona(self.profile, persona_id)
+        persona = resolve_persona(self.profile, persona)
         if not q.strip():
             return {'kind': 'semantic', 'items': [], 'total': 0, 'note': 'Describe the product characteristics you are looking for.'}
         if self.is_identifier(q):
@@ -255,7 +259,7 @@ class CatalogService:
                     'compatibility or safety. Verify SKU and attributes.',
         }
 
-    async def hybrid(self, q: str, category: str | None = None, filters: dict | None = None, persona_id: str | None = None,
+    async def hybrid(self, q: str, category: str | None = None, filters: dict | None = None, persona: str | dict | None = None,
                      limit: int = 6, intents: list[dict] | None = None, query_vector: list[float] | None = None,
                      rerank: bool | None = None) -> dict:
         """
@@ -264,7 +268,7 @@ class CatalogService:
         `rerank`: None = server default (on when a reranker is configured); False skips the rerank stage.
         """
         filters = filters or {}
-        persona = resolve_persona(self.profile, persona_id)
+        persona = resolve_persona(self.profile, persona)
         if query_vector is not None:
             plan = await self.vector_plan(category, filters)
         else:
@@ -316,8 +320,8 @@ class CatalogService:
             'access': access_summary(self.profile, persona), 'plan': plan, 'debug': debug,
         }
 
-    async def product(self, sku: str, persona_id: str | None = None) -> dict | None:
-        persona = resolve_persona(self.profile, persona_id)
+    async def product(self, sku: str, persona: str | dict | None = None) -> dict | None:
+        persona = resolve_persona(self.profile, persona)
         r = await self.engine.find_by_identifier(self.normalize_id(sku))
         if not r['items']:
             return None

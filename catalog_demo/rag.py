@@ -133,7 +133,7 @@ class Rag:
         self.label = f'RAG · {generator.label}' if generator else 'RAG · SIMULATED generation (template answer, no LLM configured)'
         self.simulated = generator is None
 
-    async def ask(self, q: str = '', category: str | None = None, filters: dict | None = None, persona_id: str | None = None,
+    async def ask(self, q: str = '', category: str | None = None, filters: dict | None = None, persona: str | dict | None = None,
                   intents: list[dict] | None = None, query_vector: list[float] | None = None, rerank: bool | None = None) -> dict:
         filters = filters or {}
         profile, svc = self.profile, self.svc
@@ -149,8 +149,8 @@ class Rag:
         if any(t in lower for t in policy.get('semanticBlockedTerms') or []):
             return {'kind': 'rag', 'blocked': True, 'items': [], 'total': 0, 'note': policy['blockedMessage']}
         if svc.is_identifier(question):
-            return {**(await svc.search(q=question, persona_id=persona_id)), 'kind': 'identifier'}
-        h = await svc.hybrid(q=question, category=category, filters=filters, persona_id=persona_id, limit=self.top_k,
+            return {**(await svc.search(q=question, persona=persona)), 'kind': 'identifier'}
+        h = await svc.hybrid(q=question, category=category, filters=filters, persona=persona, limit=self.top_k,
                              intents=intents or [], query_vector=query_vector, rerank=rerank)
         items = h['items']
         prompt = build_prompt(profile, question, items)

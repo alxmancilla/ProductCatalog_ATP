@@ -38,6 +38,26 @@ def _split_score(rows):
     return [{'doc': {k: v for k, v in r.items() if k != 'score'}, 'score': r.get('score')} for r in rows]
 
 
+def client_options(env: Mapping[str, str]) -> dict:
+    compressors = [x.strip() for x in (env.get('MONGODB_COMPRESSORS') or 'zlib').split(',') if x.strip() and x.strip() != 'none']
+    # Single long-running demo server, low concurrency (a presenter + a few viewers):
+    # - maxPoolSize: driver default (100) is ample; no override.
+    # - minPoolSize 2: keep two warm connections so the first click after idle doesn't pay TCP+TLS+auth.
+    # - compressors: zlib is built into Python; worthwhile when the app runs far from the cluster.
+    #   Set MONGODB_COMPRESSORS=none when co-located in the same region.
+    # - serverSelectionTimeoutMS 8000: fail fast at startup if the cluster is unreachable.
+    # - timeoutMS 5000: client-side operation timeout for every query (the driver also sends it to the server as
+    #   maxTimeMS), so a slow $search / $vectorSearch can't hold a connection indefinitely. 0 disables it.
+    # - tz_aware: dates come back as aware UTC datetimes.
+    return {
+        'minPoolSize': int(env.get('MONGODB_MIN_POOL_SIZE') or 2),
+        'serverSelectionTimeoutMS': 8000,
+        'timeoutMS': int(env.get('MONGODB_TIMEOUT_MS') or 5000),
+        'tz_aware': True,
+        **({'compressors': compressors} if compressors else {}),
+    }
+
+
 class AtlasEngine:
     mode = 'atlas'
 
@@ -56,20 +76,7 @@ class AtlasEngine:
             raise ValueError('DATA_MODE=atlas requires MONGODB_URI_PUBLIC (+ MONGODB_URI_ACCOUNT) or MONGODB_URI')
         self.leastPrivilege = bool(env.get('MONGODB_URI_PUBLIC') and env.get('MONGODB_URI_ACCOUNT')
                                    and env['MONGODB_URI_PUBLIC'] != env['MONGODB_URI_ACCOUNT'])
-        compressors = [x.strip() for x in (env.get('MONGODB_COMPRESSORS') or 'zlib').split(',') if x.strip() and x.strip() != 'none']
-        # Single long-running demo server, low concurrency (a presenter + a few viewers):
-        # - maxPoolSize: driver default (100) is ample; no override.
-        # - minPoolSize 2: keep two warm connections so the first click after idle doesn't pay TCP+TLS+auth.
-        # - compressors: zlib is built into Python; worthwhile when the app runs far from the cluster.
-        #   Set MONGODB_COMPRESSORS=none when co-located in the same region.
-        # - serverSelectionTimeoutMS 8000: fail fast at startup if the cluster is unreachable.
-        # - tz_aware: dates come back as aware UTC datetimes.
-        options = {
-            'minPoolSize': int(env.get('MONGODB_MIN_POOL_SIZE') or 2),
-            'serverSelectionTimeoutMS': 8000,
-            'tz_aware': True,
-            **({'compressors': compressors} if compressors else {}),
-        }
+        options = client_options(env)
         # Two clients = a database-enforced access boundary:
         #  - public client  (catalog_public_app):  find on products, product_families + catalog_meta only. Serves ALL catalog
         #    and search queries. It cannot read offers/account lists even if application code is wrong.

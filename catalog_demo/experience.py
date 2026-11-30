@@ -105,14 +105,15 @@ class Experience:
         return task
 
     async def find(self, q: str = '', category: str | None = None, filters: dict | None = None, page: int = 1,
-                   persona_id: str | None = None, rerank: bool | None = None) -> dict:
+                   persona: str | dict | None = None, rerank: bool | None = None) -> dict:
         filters = filters or {}
         svc, profile = self.svc, self.profile
+        persona = resolve_persona(profile, persona)
         query = (q or '').strip()
         t0 = time.monotonic()
         smart_rerank = rerank if rerank is not None else svc.rerank_defaults.get('smart', False)
         if query and svc.is_identifier(query):
-            r = await svc.search(q=query, persona_id=persona_id)
+            r = await svc.search(q=query, persona=persona)
             return {**r, 'strategy': {'id': 'identifier', 'label': 'Exact identifier lookup'}, 'suggestions': [], 'ms': _ms_since(t0)}
         if query and is_question(query) and (profile.get('rag') or {}).get('enabled'):
             # Embed the question in parallel with facet/intent detection (independent work).
@@ -123,7 +124,7 @@ class Experience:
             except BaseException:
                 vector_task.cancel()
                 raise
-            r = await self.rag.ask(q=query, category=category, filters=filters, persona_id=persona_id, intents=intents,
+            r = await self.rag.ask(q=query, category=category, filters=filters, persona=persona, intents=intents,
                                    query_vector=await vector_task, rerank=rerank)
             return {**r, 'facets': facets,
                     'strategy': {'id': 'answer', 'label': 'Answer from catalog content (hybrid retrieval + grounded generation)'},
@@ -138,7 +139,7 @@ class Experience:
             except BaseException:
                 vector_task.cancel()
                 raise
-            h = await svc.hybrid(q=query, category=category, filters=filters, persona_id=persona_id, limit=24, intents=suggestions,
+            h = await svc.hybrid(q=query, category=category, filters=filters, persona=persona, limit=24, intents=suggestions,
                                  query_vector=await vector_task, rerank=smart_rerank)
             recognised = ', '.join(x['label'] for x in suggestions)
             return {
@@ -149,9 +150,9 @@ class Experience:
                          f"{f' and the attributes recognised in your words ({recognised})' if suggestions else ''}. Use the filters to confirm attributes."),
                 'suggestions': suggestions, 'ms': _ms_since(t0),
             }
-        r = await svc.search(q=query, category=category, filters=filters, page=page, persona_id=persona_id)
+        r = await svc.search(q=query, category=category, filters=filters, page=page, persona=persona)
         if query and r['total'] == 0:
-            h, facets = await asyncio.gather(svc.hybrid(q=query, category=category, filters=filters, persona_id=persona_id, limit=24, rerank=smart_rerank),
+            h, facets = await asyncio.gather(svc.hybrid(q=query, category=category, filters=filters, persona=persona, limit=24, rerank=smart_rerank),
                                              self.browse_facets(category, filters))
             relaxed = [{'path': p, 'values': v} for p, v in filters.items()]
             return {
@@ -165,9 +166,9 @@ class Experience:
         return {**r, 'strategy': {'id': 'keyword' if query else 'browse', 'label': 'Keyword search' if query else 'Browse'},
                 'suggestions': await self.suggestions_for(query, r['facets'], filters, category) if query else [], 'ms': _ms_since(t0)}
 
-    async def family(self, product_id: str, persona_id: str | None = None, sku: str | None = None) -> dict | None:
+    async def family(self, product_id: str, persona: str | dict | None = None, sku: str | None = None) -> dict | None:
         profile = self.profile
-        persona = resolve_persona(profile, persona_id)
+        persona = resolve_persona(profile, persona)
         allowed = can_see_account_fields(profile, persona)
         # One round trip: family SKUs + (for entitled accounts only) their offers via $lookup.
         r = await self.engine.family_with_offers(product_id, persona['accountId'] if allowed else None)
@@ -214,14 +215,14 @@ class Experience:
             'access': access_summary(profile, persona), 'debug': r['debug'],
         }
 
-    async def reorder(self, persona_id: str | None = None) -> dict:
+    async def reorder(self, persona: str | dict | None = None) -> dict:
         profile = self.profile
-        persona = resolve_persona(profile, persona_id)
+        persona = resolve_persona(profile, persona)
         cfg = (profile.get('accountData') or {}).get('reorder')
         if not cfg:
             return {'available': False, 'note': 'This retailer profile has no reorder list.'}
         if not can_see_account_fields(profile, persona):
-            return {'available': False, 'label': cfg['label'], 'note': f"{cfg['label']} is available to signed-in accounts only (demo persona switch).", 'items': []}
+            return {'available': False, 'label': cfg['label'], 'note': f"{cfg['label']} is available to verified accounts only.", 'items': []}
         lst = await self.engine.get_account_list(persona['accountId'], 'reorder')
         if not lst:
             return {'available': True, 'label': cfg['label'], 'items': []}

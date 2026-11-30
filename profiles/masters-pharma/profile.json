@@ -578,6 +578,18 @@
       "accountFields": true
     }
   },
+  "identity": {
+    "claims": {
+      "accountId": "account_id",
+      "status": "license_status",
+      "name": "name"
+    },
+    "statusRoles": {
+      "verified": "licensed-buyer",
+      "pending": "pending-registration"
+    },
+    "unmappedRole": "pending-registration"
+  },
   "personas": [
     {
       "id": "public",

@@ -26,10 +26,10 @@ async def test_family_page_axes(ux):
 
 
 async def test_family_access_boundary_and_in_stock(ux):
-    pub = await ux.family('MPP-01081', persona_id='public')
+    pub = await ux.family('MPP-01081', persona='public')
     assert all('account' not in v for v in pub['variants'])
     assert pub['inStockAlternatives'] == []
-    buyer = await ux.family('MPP-01081', persona_id='riverbend')
+    buyer = await ux.family('MPP-01081', persona='riverbend')
     assert all(v['account']['price'] > 0 for v in buyer['variants'])
     by_sku = {v['sku']: v for v in buyer['variants']}
     assert all(by_sku[s]['account']['inventoryStatus'] == 'In stock' for s in buyer['inStockAlternatives'])
@@ -91,13 +91,13 @@ def test_handling_phrases_and_active_filters(masters):
 # ---------------- reorder list ----------------
 
 async def test_reorder_lists(ux):
-    r = await ux.reorder(persona_id='riverbend')
+    r = await ux.reorder(persona='riverbend')
     assert len(r['items']) == 12
     assert all(i['account']['price'] > 0 and i['history']['timesOrdered'] > 0 for i in r['items'])
-    s = await ux.reorder(persona_id='summit')
+    s = await ux.reorder(persona='summit')
     assert sorted(i['sku'] for i in r['items']) != sorted(i['sku'] for i in s['items'])
     for persona_id in ['public', 'pending', None]:
-        x = await ux.reorder(persona_id=persona_id)
+        x = await ux.reorder(persona=persona_id)
         assert x['available'] is False and x['items'] == []
 
 

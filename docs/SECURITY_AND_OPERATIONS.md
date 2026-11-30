@@ -30,7 +30,7 @@ atlas dbusers create -u catalog_writer      -p "$(openssl rand -hex 18)" --role 
 - **One role pair per retailer database.** Custom roles name specific collections.
 - **Credentials:** rotate them (`atlas dbusers update <user> -p …`), or use OIDC / AWS IAM authentication instead of passwords.
 - **Same database for `offers` on purpose.** `offers` stays in the catalog database so the family page can `$lookup` it in one round trip (`$lookup` can't cross databases). The boundary is enforced per collection instead.
-- **Entitlement still comes from identity.** The roles enforce *which connection* can read prices. Deciding *which account's* prices a user may see must come from verified identity, for example by passing `accountId` from the token, never from the client.
+- **Entitlement still comes from identity.** The roles enforce *which connection* can read prices. Deciding *which account's* prices a user may see comes from verified identity: with `AUTH_MODE=oidc` the `accountId` is taken from the signed token, never from the client (section 3).
 
 ## 2. Blue/green search-index deployment
 
@@ -49,3 +49,27 @@ Rehearsed on Atlas (M20, MongoDB 9.0.7): continuous keyword + vector queries ran
 **Caveats:**
 - **Index count.** Blue/green temporarily needs two of each index. M0/Flex tiers have a small search-index limit; dedicated tiers are fine.
 - **Re-embedding is a data migration, not just an index change.** Changing the embedding model or dimensions requires re-embedding the documents (`seed` or a background job) *and* a new vector index version.
+
+## 3. Verified identity and audit log
+
+`catalog_demo/identity.py` decides who is calling; `access.py` then applies the same role rules as before.
+
+| `AUTH_MODE` | Caller identified by | Notes |
+|---|---|---|
+| `demo` (default) | `x-demo-persona` header from the persona switcher | Not authentication. Labeled in the UI. |
+| `oidc` | `Authorization: Bearer <JWT>` from the identity provider (Okta, Entra ID, Auth0, …) | Persona header ignored; UI hides the switcher. |
+
+In `oidc` mode the server:
+- Verifies the token against the provider's JWKS (`OIDC_JWKS_URL`, keys cached): signature, `iss` = `OIDC_ISSUER`, `aud` = `OIDC_AUDIENCE`, and `exp` (`OIDC_LEEWAY_S` clock skew, default 30 s). Only asymmetric algorithms are accepted (`OIDC_ALGORITHMS`, default `RS256`); `none` and `HS*` are refused at startup.
+- Maps claims with the profile's `identity` section. Masters: `account_id` → account, `license_status` `verified` → `licensed-buyer`, `pending` → `pending-registration`. Any other status, or a buyer status without an account ID, gets `unmappedRole` (no prices).
+- Treats a missing or invalid token as a **public visitor** (`access.persona.authStatus` = `none` / `invalid`), so anonymous browsing keeps working.
+
+**Claim names are placeholders.** `account_id` and `license_status` must be agreed with the identity team: typically custom claims issued after state/DEA license verification. Change them in the profile only.
+
+**Audit log.** Every request that returns account fields (prices, stock) writes one JSON line to stderr (`catalog_demo/audit.py`):
+```json
+{"event":"account_fields_returned","at":"…","path":"/api/search","authStatus":"verified","subject":"user-42","personaId":"oidc:user-42","role":"licensed-buyer","accountId":"ACCT-1001","skuCount":12}
+```
+It never contains price or stock values. In production, forward these lines to the log / SIEM pipeline.
+
+**Not included:** a browser sign-in flow (OIDC authorization code + PKCE). The API accepts tokens from any client that has them; in `oidc` mode this demo UI shows public content only.

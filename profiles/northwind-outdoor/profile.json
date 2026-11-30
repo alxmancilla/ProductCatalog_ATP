@@ -240,6 +240,17 @@
       "accountFields": true
     }
   },
+  "identity": {
+    "claims": {
+      "accountId": "account_id",
+      "status": "membership_status",
+      "name": "name"
+    },
+    "statusRoles": {
+      "active": "loyalty-member"
+    },
+    "unmappedRole": "anonymous"
+  },
   "personas": [
     {
       "id": "public",

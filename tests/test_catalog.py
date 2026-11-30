@@ -123,7 +123,7 @@ async def test_identifier_in_semantic_uses_lookup(svc):
 
 async def test_public_personas_get_no_restricted_values(svc):
     for persona_id in ['public', 'pending', None, 'nonexistent']:
-        r = await svc.search(q='syringe', persona_id=persona_id)
+        r = await svc.search(q='syringe', persona=persona_id)
         assert all('account' not in i for i in r['items']), persona_id
         assert all(not f['visible'] for i in r['items'] for f in i['restricted'])
         assert '"price":' not in json.dumps(r['items'], separators=(',', ':'), default=str)

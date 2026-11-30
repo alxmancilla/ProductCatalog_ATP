@@ -151,7 +151,7 @@ async def main():
 
     async def boundary():
         pub = await svc.search(q='syringe')
-        buyer = await svc.search(q='syringe', persona_id='riverbend')
+        buyer = await svc.search(q='syringe', persona='riverbend')
         ensure('"price":' not in json.dumps(pub['items'], separators=(',', ':'), default=str)
                and buyer['items'][0].get('account', {}).get('price', 0) > 0, 'boundary failed')
         acc = buyer['items'][0]['account']
@@ -226,14 +226,14 @@ async def main():
     await check('UX: query → filter suggestions', suggestions)
 
     async def family():
-        f = await ux.family('MPP-01081', persona_id='riverbend')
+        f = await ux.family('MPP-01081', persona='riverbend')
         ensure(len(f['variants']) > 1 and all(v.get('account') for v in f['variants']) and f['axes'], 'family incomplete')
         return f"{len(f['variants'])} options; axes {', '.join(a['label'] for a in f['axes'])}; {len(f['inStockAlternatives'])} in stock"
     await check('UX: family page + in-stock alternatives (buyer)', family)
 
     async def reorder():
-        b = await ux.reorder(persona_id='summit')
-        p = await ux.reorder(persona_id='public')
+        b = await ux.reorder(persona='summit')
+        p = await ux.reorder(persona='public')
         ensure(b['items'] and all(i.get('account', {}).get('price') for i in b['items']) and not p['available'], 'gating failed')
         return f"{len(b['items'])} items for ACCT-1002; public blocked"
     await check('UX: reorder list gated to accounts', reorder)

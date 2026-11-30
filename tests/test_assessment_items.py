@@ -59,10 +59,10 @@ def test_product_id_index_serves_family(masters):
 
 
 async def test_family_endpoint_prices(ux):
-    b = await ux.family('MPP-01081', persona_id='riverbend')
+    b = await ux.family('MPP-01081', persona='riverbend')
     assert all(v['account']['price'] > 0 for v in b['variants'])
     assert b['debug']['roundTrips'] == 1
-    p = await ux.family('MPP-01081', persona_id='pending')
+    p = await ux.family('MPP-01081', persona='pending')
     assert all('account' not in v for v in p['variants'])
 
 
@@ -126,3 +126,133 @@ async def test_access_model_reporting(masters):
     from catalog_demo.engines.atlas import create_atlas_engine
     with pytest.raises(ValueError, match='MONGODB_URI_PUBLIC'):
         await create_atlas_engine(masters, {})
+
+
+# operation timeout (maxTimeMS) on every app query
+def test_client_operation_timeout():
+    from catalog_demo.engines.atlas import client_options
+    assert client_options({})['timeoutMS'] == 5000
+    assert client_options({'MONGODB_TIMEOUT_MS': '1500'})['timeoutMS'] == 1500
+    assert client_options({'MONGODB_TIMEOUT_MS': '0'})['timeoutMS'] == 0
+
+
+async def test_query_timeout_returns_504():
+    from types import SimpleNamespace
+
+    import httpx
+    from pymongo.errors import ExecutionTimeout
+
+    from catalog_demo.server import build_app
+
+    async def slow():
+        raise ExecutionTimeout('operation exceeded time limit', 50)
+    app = build_app(SimpleNamespace(svc=SimpleNamespace(categories=slow)))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as c:
+        r = await c.get('/api/categories')
+    assert r.status_code == 504
+    assert 'too long' in r.json()['error']
+
+
+# verified identity (AUTH_MODE=oidc) + audit of account-field access
+OIDC_ENV = {**ENV, 'AUTH_MODE': 'oidc', 'OIDC_ISSUER': 'https://idp.example', 'OIDC_AUDIENCE': 'catalog-api'}
+
+
+def _rsa_key():
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+IDP_KEY, OTHER_KEY = _rsa_key(), _rsa_key()
+
+
+class _Jwks:
+    """Stands in for PyJWKClient: returns the identity provider's public key."""
+    def get_signing_key_from_jwt(self, token):
+        from types import SimpleNamespace
+        return SimpleNamespace(key=IDP_KEY.public_key())
+
+
+def _token(key=IDP_KEY, alg='RS256', **claims):
+    import time
+
+    import jwt
+    base = {'iss': 'https://idp.example', 'aud': 'catalog-api', 'sub': 'user-42', 'exp': int(time.time()) + 300,
+            'account_id': 'ACCT-1001', 'license_status': 'verified', 'name': 'Riverbend buyer'}
+    return jwt.encode({k: v for k, v in {**base, **claims}.items() if v is not None}, key, algorithm=alg)
+
+
+def _bearer(token):
+    return {'authorization': f'Bearer {token}'}
+
+
+async def test_oidc_claims_map_to_roles(masters):
+    from catalog_demo.identity import create_identity
+    idn = create_identity(masters, OIDC_ENV, _Jwks())
+    p = await idn.resolve(_bearer(_token()), {})
+    assert (p['role'], p['accountId'], p['authStatus'], p['id']) == ('licensed-buyer', 'ACCT-1001', 'verified', 'oidc:user-42')
+    assert (await idn.resolve(_bearer(_token(license_status='pending')), {}))['role'] == 'pending-registration'
+    assert (await idn.resolve(_bearer(_token(license_status='revoked')), {}))['role'] == 'pending-registration'
+    assert (await idn.resolve(_bearer(_token(account_id=None)), {}))['role'] == 'pending-registration'
+    # The demo persona header is ignored in oidc mode.
+    assert (await idn.resolve({'x-demo-persona': 'riverbend'}, {'persona': 'riverbend'}))['role'] == 'anonymous'
+
+
+async def test_oidc_rejects_bad_tokens(masters):
+    import time
+
+    import jwt
+    from catalog_demo.identity import create_identity
+    idn = create_identity(masters, OIDC_ENV, _Jwks())
+    bad = {
+        'expired': _token(exp=int(time.time()) - 3600),
+        'wrong audience': _token(aud='other-api'),
+        'wrong issuer': _token(iss='https://evil.example'),
+        'other signing key': _token(key=OTHER_KEY),
+        'no exp': _token(exp=None),
+        'unsigned': jwt.encode({'iss': 'https://idp.example', 'aud': 'catalog-api', 'sub': 'x', 'exp': int(time.time()) + 300,
+                                'account_id': 'ACCT-1001', 'license_status': 'verified'}, None, algorithm='none'),
+        'garbage': 'not-a-jwt',
+    }
+    for name, tok in bad.items():
+        p = await idn.resolve(_bearer(tok), {})
+        assert (p['role'], p['authStatus']) == ('anonymous', 'invalid'), name
+    assert (await idn.resolve({}, {}))['authStatus'] == 'none'
+
+
+def test_oidc_config_errors(masters):
+    from catalog_demo.identity import create_identity
+    with pytest.raises(ValueError, match='OIDC_ISSUER'):
+        create_identity(masters, {**OIDC_ENV, 'OIDC_ISSUER': ''}, _Jwks())
+    with pytest.raises(ValueError, match='asymmetric'):
+        create_identity(masters, {**OIDC_ENV, 'OIDC_ALGORITHMS': 'HS256'}, _Jwks())
+    with pytest.raises(ValueError, match='AUTH_MODE'):
+        create_identity(masters, {**ENV, 'AUTH_MODE': 'basic'})
+    assert create_identity(masters, ENV).mode == 'demo'
+
+
+async def test_oidc_http_boundary_and_audit():
+    import httpx
+
+    from catalog_demo import audit
+    from catalog_demo.server import create_app
+    bundle = await create_app(OIDC_ENV, _Jwks())
+    records = []
+    audit.set_sink(records.append)
+    try:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=bundle['app']), base_url='http://test') as c:
+            assert (await c.get('/api/status')).json()['authMode'] == 'oidc'
+            spoof = (await c.get('/api/search?q=syringe', headers={'x-demo-persona': 'riverbend'})).json()
+            assert all('account' not in i for i in spoof['items'])
+            assert records == []
+            buyer = (await c.get('/api/search?q=syringe', headers=_bearer(_token()))).json()
+            assert buyer['access']['persona']['authStatus'] == 'verified'
+            assert buyer['items'] and all(i['account']['accountId'] == 'ACCT-1001' for i in buyer['items'])
+            forged = (await c.get('/api/search?q=syringe', headers=_bearer(_token(key=OTHER_KEY, account_id='ACCT-1002')))).json()
+            assert all('account' not in i for i in forged['items'])
+    finally:
+        audit.set_sink(None)
+    assert len(records) == 1
+    rec = records[0]
+    assert (rec['path'], rec['accountId'], rec['subject'], rec['authStatus']) == ('/api/search', 'ACCT-1001', 'user-42', 'verified')
+    assert rec['skuCount'] == len(buyer['items'])
+    assert 'price' not in json.dumps(rec)

@@ -112,7 +112,7 @@ async def test_prompt_never_contains_account_data(svc, masters):
     def gen(p):
         seen.update(p)
         return 'See [MP-100001].'
-    r = await create_rag(masters, svc, stub(gen)).ask(q='unit-dose pouches', persona_id='riverbend')
+    r = await create_rag(masters, svc, stub(gen)).ask(q='unit-dose pouches', persona='riverbend')
     assert r['items'][0]['account']
     assert 'ONLY the catalog excerpts' in seen['system']
     user = re.sub('never state or estimate prices', '', seen['user'], flags=re.I)
