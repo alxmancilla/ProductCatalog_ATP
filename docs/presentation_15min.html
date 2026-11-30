@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Product Catalog &amp; Discovery on MongoDB Atlas — Masters</title>
+<style>
+  :root { --ink:#001E2B; --green:#00684A; --spring:#00ED64; --mist:#E3FCF7; --grey:#5C6C75; --amber:#B45309; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:#0b1a22; font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; color:var(--ink); }
+  .deck { height:100%; display:flex; align-items:center; justify-content:center; }
+  section { display:none; width:min(96vw, calc(96vh * 16 / 9)); aspect-ratio:16/9; background:#fff; border-radius:10px;
+            padding:4.5% 6%; position:relative; overflow:hidden; font-size:clamp(12px, 1.9vw, 30px); line-height:1.4; }
+  section.active { display:flex; flex-direction:column; }
+  section::before { content:""; position:absolute; left:0; top:0; bottom:0; width:1.2%; background:var(--green); }
+  h1 { font-size:2.1em; margin:0 0 .4em; line-height:1.15; }
+  h2 { font-size:1.55em; margin:0 0 .6em; color:var(--green); }
+  ul, ol { margin:.2em 0; padding-left:1.2em; } li { margin:.3em 0; }
+  code { background:var(--mist); padding:.05em .3em; border-radius:4px; font-size:.9em; }
+  .sub { color:var(--grey); font-size:.9em; }
+  .tag { display:inline-block; background:var(--mist); color:var(--green); border-radius:999px; padding:.15em .7em; font-size:.65em; font-weight:600; letter-spacing:.03em; text-transform:uppercase; }
+  .title { justify-content:center; background:linear-gradient(135deg, var(--ink) 0%, #023430 100%); color:#fff; }
+  .title h1 { color:#fff; font-size:2.4em; } .title .sub { color:#b8c4c2; }
+  .title::before { background:var(--spring); }
+  .cols { display:grid; grid-template-columns:1fr 1fr; gap:4%; flex:1; }
+  .card { background:#F9FBFA; border:1px solid #E8EDEB; border-radius:8px; padding:.7em 1em; }
+  .card h3 { margin:0 0 .3em; font-size:1em; color:var(--ink); }
+  .flow { display:flex; align-items:center; gap:.5em; flex-wrap:wrap; margin:.3em 0 .6em; font-weight:600; }
+  .box { border:2px solid #C1C7C6; border-radius:6px; padding:.25em .6em; background:#fff; font-size:.85em; }
+  .box.atlas { border-color:var(--green); background:var(--mist); color:var(--green); }
+  .arrow { color:var(--grey); }
+  .metrics { display:grid; grid-template-columns:repeat(4, 1fr); gap:3%; margin:.4em 0 .8em; }
+  .metric { background:var(--mist); border-radius:8px; padding:.6em; text-align:center; }
+  .metric b { display:block; font-size:1.6em; color:var(--green); }
+  .metric span { font-size:.7em; color:var(--grey); }
+  .caveat { border-left:4px solid var(--amber); background:#FEF6E7; padding:.4em .8em; font-size:.75em; margin-top:auto; }
+  .demo li { margin:.25em 0; font-size:.88em; }
+  .footer { position:absolute; bottom:3%; left:6%; right:6%; display:flex; justify-content:space-between; font-size:.5em; color:var(--grey); }
+  .title .footer { color:#8fa3a0; }
+  .notes { display:none; position:fixed; left:0; right:0; bottom:0; background:#102a35; color:#e6f0ee; padding:12px 24px; font-size:15px; max-height:30vh; overflow:auto; }
+  body.show-notes .notes { display:block; }
+  aside { display:none; }
+  @media print {
+    @page { size: 13.333in 7.5in; margin:0; }
+    html, body { background:#fff; height:auto; }
+    .deck { display:block; height:auto; }
+    section { display:flex !important; flex-direction:column; width:13.333in; height:7.5in; aspect-ratio:auto; border-radius:0; font-size:22px; page-break-after:always; break-after:page; }
+    .notes { display:none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="deck">
+
+<section class="title">
+  <span class="tag" style="background:#00ED6422;color:var(--spring)">Proof of concept · synthetic data</span>
+  <h1>One catalog, one search platform</h1>
+  <p class="sub" style="font-size:1.1em">Product discovery for Masters Pharmaceutical on MongoDB Atlas</p>
+  <p class="sub">Prepared for Masters Pharmaceutical, a McKesson company</p>
+  <div class="footer"><span>MongoDB Atlas · Atlas Search · Atlas Vector Search</span><span>15 minutes</span></div>
+  <aside>“This is a working proof of concept on synthetic data. No real Masters products, prices or accounts.” (0:30)</aside>
+</section>
+
+<section>
+  <h2>What we heard → what we propose</h2>
+  <div class="cols">
+    <div class="card">
+      <h3>Today</h3>
+      <div class="flow"><span class="box">SAP</span><span class="arrow">→</span><span class="box">Cosmos DB</span><span class="arrow">→</span><span class="box">Elasticsearch</span></div>
+      <ul><li>Three systems to keep in sync</li><li>Several calls per page for B2B and CT Catalog</li></ul>
+    </div>
+    <div class="card">
+      <h3>Target</h3>
+      <div class="flow"><span class="box">SAP</span><span class="arrow">→</span><span class="box">sync worker</span><span class="arrow">→</span><span class="box atlas">MongoDB Atlas</span></div>
+      <ul><li>One cluster: product content, keyword search, semantic search, account prices</li><li><b>No change:</b> SAP stays the system of record</li></ul>
+    </div>
+  </div>
+  <div class="footer"><span>Masters · Product Catalog &amp; Discovery</span><span>2 / 7</span></div>
+  <aside>Ask: “Is this an accurate picture of today?” (1:30)</aside>
+</section>
+
+<section>
+  <h2>Live demo <span class="tag">7 min</span></h2>
+  <ol class="demo">
+    <li><code>atorvastatin</code> → one card per product, “6 options · 5 manufacturers”; switch pack size and manufacturer</li>
+    <li><code>large bulk bottles for high-volume counting</code> → <b>Narrow down → Package type: Bottle</b></li>
+    <li><code>4100001</code> → SAP number without leading zeros opens the exact item</li>
+    <li><i>“Do you carry atorvastatin in bulk bottles, and in what counts?”</i> → answer with SKU citations</li>
+    <li>Public visitor → <b>Riverbend</b>: prices, availability, reorder list, “In stock in other options”</li>
+    <li>Presenter mode <b>on</b> → <i>Under the hood</i>: document, index definitions, the exact query</li>
+  </ol>
+  <div class="footer"><span>Masters · Product Catalog &amp; Discovery</span><span>3 / 7</span></div>
+  <aside>Keep Presenter mode off for steps 1–5. Check the badges are green (Atlas). If amber, say results are simulated. Ask (step 4) uses a template fallback, not a real LLM — say so or skip.</aside>
+</section>
+
+<section>
+  <h2>Why it works</h2>
+  <div class="cols">
+    <div class="card"><h3>One search box, four intents</h3>SKU lookup · keyword with facets · descriptive (hybrid) search · questions</div>
+    <div class="card"><h3>Flexible model</h3>One <code>products</code> collection for 7 categories, each with its own attributes and a schema validator</div>
+    <div class="card"><h3>Prices kept separate</h3>Prices and stock live in <code>offers</code>; the database itself blocks public access</div>
+    <div class="card"><h3>Safe by design</h3>Clinical questions refused · similar ≠ substitute · prices never sent to the language model</div>
+  </div>
+  <div class="footer"><span>Masters · Product Catalog &amp; Discovery</span><span>4 / 7</span></div>
+  <aside>(1:30) Tie each box back to something they just saw in the demo.</aside>
+</section>
+
+<section>
+  <h2>Measured results <span class="tag">Atlas · 700 synthetic SKUs · Nov 2026</span></h2>
+  <div class="metrics">
+    <div class="metric"><b>7/7</b><span>descriptive search hit@1<br>P@5 0.89</span></div>
+    <div class="metric"><b>121 ms</b><span>keyword search<br>median</span></div>
+    <div class="metric"><b>111 ms</b><span>family page<br>median</span></div>
+    <div class="metric"><b>~170 ms</b><span>descriptive search with<br>Automated Embedding (was 380)</span></div>
+  </div>
+  <ul><li>Every query path uses an index — no collection scans</li><li>29/29 Atlas smoke checks pass</li><li>Latency measured from a remote laptop, not co-located with the cluster</li></ul>
+  <div class="caveat">The evaluation set is small and synthetic. These numbers need confirming on real Masters data and search logs.</div>
+  <div class="footer"><span>Masters · Product Catalog &amp; Discovery</span><span>5 / 7</span></div>
+  <aside>(1:30) Lead with the caveat honestly; frame the pilot (next slides) as how we confirm these on their data.</aside>
+</section>
+
+<section>
+  <h2>What production needs</h2>
+  <ul>
+    <li>The real SAP extract fields, and CDC vs batch sync</li>
+    <li>License verification (state/DEA) mapped to buyer roles</li>
+    <li>Contract and GPO pricing rules</li>
+    <li>Relevance tuning on real logs, and capacity sizing</li>
+  </ul>
+  <p class="sub"><b>Out of scope:</b> checkout, EDI and clinical decision support</p>
+  <div class="footer"><span>Masters · Product Catalog &amp; Discovery</span><span>6 / 7</span></div>
+  <aside>(1:30) Invite them to add items — this list becomes the pilot scope.</aside>
+</section>
+
+<section>
+  <h2>Next steps</h2>
+  <ol>
+    <li><b>Working session</b> — confirm the architecture and the SAP fields</li>
+    <li><b>Pilot</b> — a real catalog extract and a sample of search logs</li>
+    <li><b>Success criteria</b> — relevance, latency, and retiring the Cosmos + Elasticsearch hop</li>
+  </ol>
+  <div class="footer"><span>Masters · Product Catalog &amp; Discovery</span><span>7 / 7</span></div>
+  <aside>(1:00) Close by asking for a date for the working session.</aside>
+</section>
+
+</div>
+<div class="notes" id="notes"></div>
+<script>
+  const slides = [...document.querySelectorAll("section")];
+  const notes = document.getElementById("notes");
+  let i = Math.max(0, Math.min(slides.length - 1, (parseInt(location.hash.slice(1), 10) || 1) - 1));
+  function show(n) {
+    i = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach((s, k) => s.classList.toggle("active", k === i));
+    const aside = slides[i].querySelector("aside");
+    notes.textContent = aside ? aside.textContent : "";
+    history.replaceState(null, "", "#" + (i + 1));
+  }
+  document.addEventListener("keydown", (e) => {
+    if (["ArrowRight", "PageDown", " "].includes(e.key)) { e.preventDefault(); show(i + 1); }
+    else if (["ArrowLeft", "PageUp"].includes(e.key)) { e.preventDefault(); show(i - 1); }
+    else if (e.key === "Home") show(0);
+    else if (e.key === "End") show(slides.length - 1);
+    else if (e.key.toLowerCase() === "n") document.body.classList.toggle("show-notes");
+    else if (e.key.toLowerCase() === "f") document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  });
+  document.addEventListener("click", (e) => { if (!e.target.closest(".notes")) show(e.clientX > innerWidth / 2 ? i + 1 : i - 1); });
+  show(i);
+</script>
+</body>
+</html>
