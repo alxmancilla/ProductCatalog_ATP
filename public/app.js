@@ -98,6 +98,7 @@ async function boot() {
   $('#tabSmart').addEventListener('click', () => setMode('smart'));
   $('#tabKeyword').addEventListener('click', () => setMode('keyword'));
   $('#tabSemantic').addEventListener('click', () => setMode('semantic'));
+  $('#tabVoyage').addEventListener('click', () => setMode('voyage'));
   $('#tabAsk').addEventListener('click', () => setMode('ask'));
   $('#searchForm').addEventListener('submit', (e) => { e.preventDefault(); hideAc(); state.q = $('#q').value.trim(); state.page = 1; run(); });
   $('#clearFilters').addEventListener('click', () => { state.filters = {}; state.page = 1; run(); });
@@ -137,19 +138,21 @@ function setPresenter(on) {
 function setMode(mode, rerun = true) {
   state.mode = mode;
   updateRerankSwitch();
-  for (const [id, m] of [['#tabSmart', 'smart'], ['#tabKeyword', 'keyword'], ['#tabSemantic', 'semantic'], ['#tabAsk', 'ask']]) $(id).setAttribute('aria-selected', mode === m);
+  for (const [id, m] of [['#tabSmart', 'smart'], ['#tabKeyword', 'keyword'], ['#tabSemantic', 'semantic'], ['#tabVoyage', 'voyage'], ['#tabAsk', 'ask']]) $(id).setAttribute('aria-selected', mode === m);
   const ex = state.profile.discoveryExamples;
   const ext = state.profile.sourceOfRecord?.externalId;
   $('#q').placeholder = {
     smart: `Search products, describe what you need, ask a question — or enter a SKU${ext ? ` / ${ext.label}` : ''} (e.g. ${ex.sku[0]})`,
     keyword: `Keyword search: name, ingredient, brand, manufacturer… or an exact SKU like ${ex.sku[0]}`,
     semantic: 'Describe product characteristics, e.g. packaging, presentation, handling…',
+    voyage: 'Describe what you need — compare Voyage AI embedding order with rerank order',
     ask: 'Ask a question about product characteristics — answered only from catalog content, with SKU citations',
   }[mode];
   const chips = {
     smart: [ex.keyword[0], ex.keyword[1], ex.semantic[0]?.query, state.profile.rag?.exampleQuestions?.[2], ex.sku[0]].filter(Boolean),
     keyword: [...ex.keyword, ...ex.sku],
     semantic: ex.semantic.map((s) => s.query),
+    voyage: ex.semantic.map((s) => s.query),
     ask: state.profile.rag?.exampleQuestions || [],
   }[mode];
   $('#examples').innerHTML = `<span class="muted">Try:</span> ` + chips.map((c) => `<button type="button" class="chip" data-q="${esc(c)}">${esc(c)}</button>`).join('');
@@ -185,6 +188,10 @@ async function run() {
     let r;
     const rr = state.status?.reranker ? { rerank: state.rerank[state.mode] ? '1' : '0' } : {};
     if (state.mode === 'smart') r = await api('/api/find', { ...params, ...rr });
+    else if (state.mode === 'voyage') {
+      const [x, browse] = await Promise.all([api('/api/voyage', params), api('/api/search', { category: state.category, ...filterParams() })]);
+      r = { ...x, facets: browse.facets };
+    }
     else if ((state.mode === 'semantic' || state.mode === 'ask') && state.q) {
       const [x, browse] = await Promise.all([api(state.mode === 'ask' ? '/api/ask' : '/api/semantic', { ...params, ...rr }), api('/api/search', { category: state.category, ...filterParams() })]);
       r = { ...x, facets: browse.facets };
@@ -211,7 +218,7 @@ function renderAccess(access) {
 
 function renderFacets(facets) {
   const vf = new Set(state.profile.vectorFilterFields);
-  const semantic = state.mode === 'semantic' && state.q;
+  const semantic = ['semantic', 'voyage'].includes(state.mode) && state.q;
   const html = facets.filter((f) => f.key !== 'category' && f.buckets.length).map((f) => {
     const disabled = semantic && !vf.has(f.path);
     return `<fieldset class="facet" ${disabled ? 'disabled' : ''}><legend>${esc(f.label)}${disabled ? ' <small class="muted">(not a vector pre-filter)</small>' : ''}</legend>
@@ -272,6 +279,7 @@ function headerText(r) {
 }
 
 function renderResults(r) {
+  if (r.kind === 'voyage') return renderVoyage(r);
   const fam = r.familyTotal !== undefined;
   const count = fam
     ? `${r.familyTotal.toLocaleString()}${r.familyTotalIsLowerBound ? '+' : ''} products`
@@ -298,6 +306,40 @@ function renderResults(r) {
     $('#pager').innerHTML = `<button type="button" class="link" ${state.page <= 1 ? 'disabled' : ''} data-p="-1">← Previous</button><span>Page ${state.page} of ${totalPages}</span><button type="button" class="link" ${state.page >= totalPages ? 'disabled' : ''} data-p="1">Next →</button>`;
     $('#pager').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { state.page += Number(b.dataset.p); run(); $('#main').focus(); }));
   }
+}
+
+/* ------------------------------ Voyage AI tab ------------------------------ */
+function renderVoyage(r) {
+  const m = r.models;
+  const auto = m.embeddingMode === 'atlas';
+  $('#resultHeader').innerHTML = `<h2>${r.query ? `Voyage AI on “${esc(r.query)}”` : 'Voyage AI models in this demo'}</h2>
+    <p class="muted">${r.total ? `${r.total} candidates from one $vectorSearch` : ''} ${activeFilterChips()}
+    ${r.timings ? `<span class="pill tech">vector ${r.timings.vectorSearchMs} ms</span>${r.timings.rerankMs != null ? `<span class="pill tech">rerank ${r.timings.rerankMs} ms</span>` : ''}` : ''}</p>`;
+  bindRemovableChips($('#resultHeader'));
+  const box = (title, rows) => `<section class="vcard"><h3>${title}</h3><table class="kv"><tbody>${rows.filter(([, v]) => v !== null && v !== undefined && v !== '')
+    .map(([k, v]) => `<tr><th scope="row">${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</tbody></table></section>`;
+  const e = m.embedding;
+  $('#answer').innerHTML = `<div class="vgrid">
+    ${box(`1 · Embedding model <span class="badge ${e.simulated ? 'sim' : 'live'}">${e.simulated ? 'simulated' : 'Voyage AI'}</span>`, [
+      ['Model', e.model], ['Query model', e.queryModel && e.queryModel !== e.model ? e.queryModel : null], ['Dimensions', e.dims], ['Embedded by', e.embeddedBy]])}
+    ${box(`2 · Vector index <span class="badge ${auto ? 'live' : ''}">${auto ? 'autoEmbed' : 'vector'}</span>`, [
+      ['Active index', m.vectorIndex.name || '(mock / default)'],
+      ['Mode', auto ? 'Automated Embedding — Atlas calls Voyage AI for documents and queries' : 'App-supplied vectors in `embedding`']])}
+    ${box(`3 · Reranker <span class="badge ${m.reranker ? 'live' : 'sim'}">${m.reranker ? 'Voyage AI' : 'off'}</span>`, m.reranker
+      ? [['Model', m.reranker.model], ['Candidates', `${m.reranker.candidatesFactor}× the results shown, rescored by a cross-encoder`]]
+      : [['Status', 'Not configured — set VOYAGE_API_KEY']])}
+  </div>
+  <details class="vdef"><summary>Vector index definition (${auto ? 'autoEmbed' : 'vector'})</summary><pre>${esc(JSON.stringify(m.vectorIndex.definition, null, 2))}</pre></details>`;
+  const list = (title, rows, reranked) => `<section class="vcol"><h3>${title}</h3>${rows.length ? `<ol class="vlist">${rows.map((x) => {
+      const move = x.vectorRank - x.rank;
+      const delta = !reranked ? '' : move > 0 ? `<span class="up">▲${move}</span>` : move < 0 ? `<span class="down">▼${-move}</span>` : '<span class="muted">＝</span>';
+      return `<li><button type="button" class="link" data-open="${esc(x.productId)}" data-sku="${esc(x.sku)}">${esc(x.title || x.name)}</button> ${delta}
+        <div class="muted tiny">${esc(x.sku)} · similarity ${x.similarity.toFixed(3)}${reranked && x.rerankScore != null ? ` · rerank ${x.rerankScore.toFixed(3)}` : ''}${reranked ? ` · was #${x.vectorRank}` : ''}</div></li>`;
+    }).join('')}</ol>` : '<p class="muted small">—</p>'}</section>`;
+  $('#notice').innerHTML = r.note ? `<div class="notice ${r.blocked ? 'warn' : 'caution'}">${esc(r.note)}</div>` : '';
+  $('#results').innerHTML = r.query && !r.blocked ? `<div class="vcompare">${list(`Embedding similarity <small class="muted">($vectorSearch · ${esc(e.model)})</small>`, r.vector, false)}
+    ${m.reranker ? list(`After rerank <small class="muted">(${esc(m.reranker.model)})</small>`, r.reranked, true) : ''}</div>` : '';
+  $('#results').querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openFamily(b.dataset.open, b.dataset.sku)));
 }
 
 function priceLine(item) {
@@ -396,7 +438,7 @@ function renderFamily(f, selectedSku, tab = 'details') {
     </section>`;
   const details = `
       <div class="cols">
-        <section><h3>Selected option</h3>${table([['SKU', v.sku], ...(ext ? [[ext.label, v[ext.field]?.replace(/^0+/, '')]] : []), ['Manufacturer', v.manufacturer], ['Brand / generic', v.brandGenericDesignation], ['Active ingredient', v.activeIngredient], ['Handling', (v.handlingFlags || []).join(', ')]])}</section>
+        <section><h3>Selected option</h3>${table([['SKU', v.sku], ...(ext ? [[ext.label, v[ext.field]?.replace(/^0+/, '')]] : []), ['Manufacturer', v.manufacturer], ['Brand / generic', v.brandGenericDesignation], ['Generic name', v.activeIngredient], ['Therapeutic class', v.therapeuticClass], ['Orange Book code (OBC)', v.obc], ['Hazmat', v.hazmat], ['Storage', v.storageCondition], ['Handling', (v.handlingFlags || []).join(', ')]])}</section>
         <section><h3>${esc(f.categoryLabel)} attributes</h3>${table(f.attributeDefs.map((d) => [d.label, v.attributes?.[d.key]]))}</section>
       </div>
       <p class="muted small">${esc(v.description)}</p>`;

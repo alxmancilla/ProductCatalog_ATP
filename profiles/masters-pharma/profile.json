@@ -32,7 +32,7 @@
     },
     {
       "key": "activeIngredient",
-      "label": "Active ingredient",
+      "label": "Generic name",
       "path": "activeIngredient",
       "search": 4,
       "autocomplete": true
@@ -56,6 +56,32 @@
       "key": "brandGenericDesignation",
       "label": "Brand / generic",
       "path": "brandGenericDesignation",
+      "facet": true
+    },
+    {
+      "key": "therapeuticClass",
+      "label": "Therapeutic class",
+      "path": "therapeuticClass",
+      "search": 3,
+      "facet": true
+    },
+    {
+      "key": "obc",
+      "label": "Orange Book code (OBC)",
+      "path": "obc",
+      "facet": true
+    },
+    {
+      "key": "hazmat",
+      "label": "Hazmat",
+      "path": "hazmat",
+      "facet": true
+    },
+    {
+      "key": "storageCondition",
+      "label": "Storage",
+      "path": "storageCondition",
+      "search": 1,
       "facet": true
     },
     {
@@ -543,6 +569,10 @@
     "attributes.dosageForm",
     "attributes.packageType",
     "attributes.supplyType",
+    "therapeuticClass",
+    "obc",
+    "hazmat",
+    "storageCondition",
     "status"
   ],
   "contentPolicy": {
@@ -631,6 +661,10 @@
       "brandGenericDesignation",
       "activeIngredient",
       "manufacturer",
+      "therapeuticClass",
+      "obc",
+      "hazmat",
+      "storageCondition",
       "description",
       "attributes",
       "handlingFlags",
@@ -839,7 +873,11 @@
       "ZZ_SUPPLY_TYPE": "attributes.supplyType",
       "ZZ_SIZE": "attributes.size",
       "ZZ_PACK_SIZE": "attributes.packSize",
-      "ZZ_HANDLING": "handlingFlags:list"
+      "ZZ_HANDLING": "handlingFlags:list",
+      "ZZ_THER_CLASS": "therapeuticClass",
+      "ZZ_OBC": "obc",
+      "ZZ_HAZMAT": "hazmat",
+      "ZZ_STORAGE": "storageCondition"
     },
     "assumptions": "Standard MARA/MAKT fields (MATNR, MAKTX, MTART, LVORM) plus customer Z-fields for pharmacy attributes. Field names are placeholders to validate against the customer's SAP extract."
   },
@@ -850,6 +888,7 @@
     "instructions": [
       "Answer only questions about catalog product characteristics: packaging, presentation, pack counts, strength as labeled, storage and handling, supply type, manufacturer.",
       "Never give clinical, dosing, therapeutic-equivalence, substitution or safety advice; say that this assistant cannot help with that.",
+      "You may state a product's Orange Book code (OBC) or therapeutic class exactly as listed in the catalog, but never interpret either as a recommendation to substitute one product for another.",
       "Never state or estimate prices or stock levels."
     ],
     "exampleQuestions": [

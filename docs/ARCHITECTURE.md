@@ -1,0 +1,105 @@
+# Architecture
+
+These diagrams render on GitHub (Mermaid). Module paths are relative to `catalog_demo/`.
+
+## 1. Solution overview
+
+```mermaid
+flowchart LR
+    subgraph SRC["Systems of record (simulated)"]
+        SAP["SAP S/4HANA<br/>material master · pricing · customers"]
+        PIM["PIM / catalog content"]
+    end
+
+    subgraph LOAD["Load & sync"]
+        SEED["scripts/seed.py<br/>generator + $jsonSchema"]
+        SYNC["scripts/sap_sync.py<br/>map → merge → validate → bulk_write"]
+        IDX["scripts/create_indexes.py<br/>blue/green index versions"]
+    end
+
+    subgraph ATLAS["MongoDB Atlas (one cluster)"]
+        PROD[("products<br/>public content + embeddingText")]
+        OFF[("offers<br/>accountId + sku · restricted")]
+        LISTS[("account_lists<br/>reorder history")]
+        SYN[("synonyms")]
+        META[("catalog_meta<br/>activeIndexes pointer")]
+        FTS{{"Atlas Search<br/>catalog_search"}}
+        VEC{{"Atlas Vector Search<br/>catalog_vector · Automated Embedding"}}
+    end
+
+    subgraph APP["Demo app (Python · FastAPI)"]
+        ID["identity.py + access.py<br/>persona → role → allowed fields"]
+        EXP["experience.py<br/>Smart search router"]
+        SVC["catalog.py<br/>search · hybrid · family"]
+        RAG["rag.py<br/>grounded answers"]
+    end
+
+    subgraph EXT["Voyage AI (optional)"]
+        RR["Reranker"]
+        LLM["LLM (not configured → template answer)"]
+    end
+
+    UI["Browser UI<br/>public/ · persona switch · Presenter mode"]
+    PROF["profiles/&lt;retailer&gt;/profile.json<br/>categories · facets · roles · synonyms"]
+
+    SAP --> SYNC
+    PIM --> SEED
+    SEED --> PROD & OFF & LISTS & SYN
+    SYNC --> PROD
+    IDX --> FTS & VEC & META
+    PROD -. auto-indexed .-> FTS
+    PROD -. auto-embedded .-> VEC
+    SYN -.-> FTS
+
+    UI -- "/api/*" --> ID --> EXP
+    EXP --> SVC
+    EXP --> RAG --> SVC
+    SVC --> FTS & VEC
+    SVC -- "entitled roles only" --> OFF
+    SVC --> LISTS
+    SVC -.-> RR
+    RAG -.-> LLM
+    PROF -.-> SEED & IDX & APP & UI
+```
+
+## 2. Smart search routing (`/api/find`)
+
+```mermaid
+flowchart TD
+    Q["Query"] --> A{"SKU / SAP material<br/>number pattern?"}
+    A -- yes --> X["Exact lookup<br/>indexed find on _id"]
+    A -- no --> B{"Question?<br/>ends with ? or starts<br/>with what/how/does…"}
+    B -- yes --> R["Answer mode<br/>hybrid retrieval + grounded answer with SKU citations"]
+    B -- no --> C{"4+ content words?"}
+    C -- yes --> H["Hybrid<br/>$rankFusion: $search + $vectorSearch<br/>+ recognised-attribute pipeline"]
+    C -- no --> K["Keyword<br/>$search + facets + count"]
+    K --> Z{"0 results?"}
+    Z -- yes --> F["Fallback<br/>hybrid, 'closest by meaning' note<br/>+ remove-filter chips"]
+    Z -- no --> OUT["Product families + facets<br/>+ 'Narrow down' chips"]
+
+    I["Intent detection (rules, no LLM)<br/>query words + synonyms ↔ facet values"] -.-> R & H & OUT
+```
+
+## 3. Request path and access control
+
+```mermaid
+sequenceDiagram
+    participant U as Browser
+    participant S as FastAPI
+    participant A as access.py
+    participant M as Atlas
+    U->>S: GET /api/find?q=… (persona header or OIDC token)
+    S->>A: resolve persona → role → entitlement
+    S->>S: route query + detect intents (facet vocabulary, cached 5 min)
+    S->>M: $rankFusion / $search / $vectorSearch (public fields only)
+    alt role entitled to account data
+        S->>M: offers for accountId + SKUs
+    end
+    S-->>U: items (+ price/stock if entitled), facets, suggestions, strategy
+```
+
+Notes:
+- Hybrid search uses one `$rankFusion` round trip on MongoDB 8.0+; otherwise `$search` and `$vectorSearch` run separately and are fused with RRF in `fusion.py`.
+- With Automated Embedding, Atlas embeds both documents and query text; with `EMBEDDING_MODE=app` the app calls Voyage instead.
+- Reranking is on by default for *Describe it* and *Ask*, off for Smart search (`RERANK_SMART`).
+- For the migration view (SAP → Cosmos DB → Elasticsearch today vs. one Atlas catalog), see `docs/SAP_AND_RAG.md` §1.

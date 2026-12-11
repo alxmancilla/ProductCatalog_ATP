@@ -39,8 +39,9 @@
   <section class="searchbar" aria-label="Search the catalog">
     <div class="tabs" role="tablist" aria-label="Search mode (presenter)" id="modeTabs" hidden>
       <button role="tab" id="tabSmart" aria-selected="true" aria-controls="main">Smart search</button>
-      <button role="tab" id="tabKeyword" aria-selected="false" aria-controls="main">Keyword &amp; SKU</button>
+      <button role="tab" id="tabKeyword" aria-selected="false" aria-controls="main">Atlas Search <small>(lexical · SKU)</small></button>
       <button role="tab" id="tabSemantic" aria-selected="false" aria-controls="main">Describe it <small>(Vector Search)</small></button>
+      <button role="tab" id="tabVoyage" aria-selected="false" aria-controls="main">Voyage AI <small>(embed + rerank)</small></button>
       <button role="tab" id="tabAsk" aria-selected="false" aria-controls="main" hidden>Ask <small>(RAG)</small></button>
     </div>
     <form id="searchForm" class="search-row" autocomplete="off">

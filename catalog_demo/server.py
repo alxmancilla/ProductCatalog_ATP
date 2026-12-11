@@ -165,6 +165,13 @@ def build_app(ctx: Context | None = None, env: Mapping[str, str] | None = None) 
         return send(200, await ctx.svc.semantic(q=p['q'], category=p['category'], filters=p['filters'], persona=await persona(request),
                                                  rerank=_rerank_param(request)))
 
+    @app.get('/api/voyage')
+    async def voyage(request: Request):
+        ctx = c(request)
+        p = _parse(ctx, request)
+        return send(200, await ctx.svc.voyage_compare(q=p['q'], category=p['category'], filters=p['filters'],
+                                                       persona=await persona(request)))
+
     @app.get('/api/products/{sku:path}')
     async def product(request: Request, sku: str):
         r = await c(request).svc.product(unquote(sku.split('/')[-1]), await persona(request))

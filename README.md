@@ -52,6 +52,8 @@ If you change the embedding provider, run steps 3–4 again, because the vector 
 
 ## Architecture
 
+Rendered diagrams (solution overview, Smart search routing, request path): [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
 ```
  Upstream systems of record (simulated: SAP)            MongoDB Atlas                                 Demo app (Python 3.11+, FastAPI)
  ┌───────────────────────┐   seed / sync    ┌──────────────────────────────────────┐   ┌──────────────────────────────────────────┐

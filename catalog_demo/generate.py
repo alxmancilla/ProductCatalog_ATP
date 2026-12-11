@@ -200,6 +200,9 @@ def generate_catalog(profile: dict, count: int | None = None, seed: int = 42) ->
                 doc['activeIngredient'] = rec['activeIngredient']
             if rec.get('manufacturer') is not None:
                 doc['manufacturer'] = rec['manufacturer']
+            for a in profile['commonAttributes']:  # any other profile-defined top-level attribute (e.g. therapeuticClass)
+                if a['path'] not in doc and a['path'] not in ('description', 'handlingFlags') and rec.get(a['path']) is not None:
+                    doc[a['path']] = rec[a['path']]
             doc.update({
                 'description': _fill(cfg['descriptionTemplate'], rec),
                 'attributes': rec.get('attributes') or {},

@@ -33,6 +33,8 @@ def versioned_index_name(base: str, definition: dict) -> str:
 
 
 SYNONYM_MAPPING = 'catalog_synonyms'
+# Typo tolerance for keyword search and autocomplete: one edit, first character must match.
+FUZZY = {'maxEdits': 1, 'prefixLength': 1}
 
 # ----------------------------- index definitions -----------------------------
 
@@ -143,7 +145,7 @@ def search_operator(profile: dict, q: str | None = None, category: str | None = 
     should = [{'text': {'query': q, 'path': ps[0] if len(ps) == 1 else ps, 'synonyms': SYNONYM_MAPPING, 'score': {'boost': {'value': boost}}}}
               for boost, ps in sorted(tiers.items(), key=lambda t: -t[0])]
     should.append({'phrase': {'query': q, 'path': [x['path'] for x in paths if x['boost'] >= 2], 'slop': 1, 'score': {'boost': {'value': 4}}}})
-    should.append({'text': {'query': q, 'path': ['name', 'description'], 'fuzzy': {'maxEdits': 1, 'prefixLength': 2}, 'score': {'boost': {'value': 0.5}}}})
+    should.append({'text': {'query': q, 'path': ['name', 'description'], 'fuzzy': FUZZY, 'score': {'boost': {'value': 0.5}}}})
     should.append({'autocomplete': {'query': q, 'path': 'name', 'score': {'boost': {'value': 2}}}})
     return {'compound': {'should': should, 'minimumShouldMatch': 1, 'filter': flt}}
 
@@ -279,7 +281,7 @@ def autocomplete_pipeline(profile: dict, q: str) -> list[dict]:
     return [
         {'$search': {'index': INDEX['search'], 'compound': {
             'should': [
-                *({'autocomplete': {'query': q, 'path': p, 'fuzzy': {'maxEdits': 1, 'prefixLength': 2}}} for p in autocomplete_paths(profile)),
+                *({'autocomplete': {'query': q, 'path': p, 'fuzzy': FUZZY}} for p in autocomplete_paths(profile)),
                 *({'autocomplete': {'query': q, 'path': p, 'score': {'boost': {'value': 5}}}} for p in profile['identifierFields']),
             ],
             'minimumShouldMatch': 1,

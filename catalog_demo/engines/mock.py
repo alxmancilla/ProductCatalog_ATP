@@ -13,10 +13,23 @@ from ..embed import cosine
 from ..families import build_family_docs, family_key
 from ..fusion import COLLAPSE, collapse_items
 from ..jsutil import get_path, js_str, locale_key, uniq
-from ..pipelines import (autocomplete_pipeline, category_counts_pipeline, facet_defs, identifier_query,
+from ..pipelines import (FUZZY, autocomplete_pipeline, category_counts_pipeline, facet_defs, identifier_query,
                          intent_results_pipeline, keyword_pipeline, keyword_results_pipeline, vector_pipeline)
 from ..profile import autocomplete_paths, search_paths
 from ..text import expand_synonyms, norm, tokenize
+
+
+def _fuzzy_match(q: str, t: str) -> bool:
+    """Approximates Atlas Search `fuzzy`: shared prefix, then exactly one edit (incl. adjacent transposition)."""
+    p = FUZZY['prefixLength']
+    if q == t or abs(len(q) - len(t)) > 1 or q[:p] != t[:p]:
+        return False
+    if len(q) == len(t):
+        diff = [i for i in range(len(q)) if q[i] != t[i]]
+        return len(diff) == 1 or (len(diff) == 2 and diff[1] == diff[0] + 1 and q[diff[0]] == t[diff[1]] and q[diff[1]] == t[diff[0]])
+    short, long_ = (q, t) if len(q) < len(t) else (t, q)
+    i = next((k for k in range(len(short)) if short[k] != long_[k]), len(short))
+    return short[i:] == long_[i + 1:]
 
 
 def _values(o: dict, path: str) -> list:
@@ -73,6 +86,8 @@ class MockEngine:
                     best = max(best, f['boost'] * self._idf(qt))
                 elif last and len(qt) >= 2 and any(t.startswith(qt) for t in f['toks']):
                     best = max(best, f['boost'] * 0.6 * self._idf(qt))
+                elif len(qt) >= 3 and any(_fuzzy_match(qt, t) for t in f['toks']):
+                    best = max(best, f['boost'] * 0.3 * self._idf(qt))
             score += best
         if len(q_toks) > 1:
             phrase = f" {' '.join(q_toks)} "
