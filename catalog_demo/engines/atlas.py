@@ -8,7 +8,9 @@ import os
 from typing import Mapping
 
 from ..access import public_projection
-from ..families import FAMILIES_COLLECTION, family_key
+from ..atp import (CAPACITY_COLLECTION, RELEASES_COLLECTION, RESERVATIONS_COLLECTION, SUMMARY_FIELD as ATP_SUMMARY,
+                   collection_name as atp_collection, release_update, reserve_update, sale_update, slot_update)
+from ..families import FAMILIES_COLLECTION, family_key, refresh_families
 from ..pipelines import (INDEX, autocomplete_pipeline, category_counts_pipeline, facet_defs, family_best_variants_pipeline, family_pipeline,
                          identifier_query, intent_results_pipeline, keyword_pipeline, keyword_results_pipeline,
                          rank_fusion_pipeline, set_active_indexes, vector_pipeline)
@@ -66,6 +68,9 @@ class AtlasEngine:
         self.env = env
         self.hybrid_search = None
         self._refresh_task: asyncio.Task | None = None
+        self._writer_client = None
+        self._writer_db = None
+        self._stream_client = None
 
     async def _connect(self):
         from pymongo import AsyncMongoClient
@@ -109,6 +114,9 @@ class AtlasEngine:
         self.active_indexes = {**INDEX, 'source': 'defaults (no catalog_meta pointer)'}
         await self.refresh_indexes()
         self._refresh_task = asyncio.create_task(self._refresh_loop(int(env.get('INDEX_POINTER_REFRESH_MS') or 30000) / 1000))
+        sim = (env.get('INVENTORY_SIMULATION') or ('off' if (env.get('AUTH_MODE') or 'demo').lower() == 'oidc' else 'on')).lower()
+        if (profile.get('fulfillment') or {}).get('locations') and sim not in ('off', 'false', '0'):
+            await self._writer()  # connect now: a bad URI or DNS problem shows up at startup, not on the first click
         return self
 
     async def refresh_indexes(self):
@@ -137,6 +145,10 @@ class AtlasEngine:
         await self.client.close()
         if self.accountClient is not self.client:
             await self.accountClient.close()
+        if self._writer_client is not None and self._writer_client is not self.client:
+            await self._writer_client.close()
+        if self._stream_client is not None:
+            await self._stream_client.close()
 
     async def _agg(self, coll, pipeline):
         return await (await coll.aggregate(pipeline)).to_list()
@@ -263,6 +275,165 @@ class AtlasEngine:
 
     async def stats(self):
         return {'products': await self.products.estimated_document_count(), 'offers': await self.offers.estimated_document_count()}
+
+    # ------------------------------ inventory (ATP) ------------------------------
+
+    @property
+    def inventory(self):
+        return self.db[atp_collection(self.profile)]
+
+    async def _writer(self):
+        """Inventory writes (simulated POS sales / reservations) use a write-capable user, connected at startup.
+        In production this is the order/inventory service, not the catalog app."""
+        if self._writer_db is None:
+            from pymongo import AsyncMongoClient
+            uri = self.env.get('MONGODB_URI_INVENTORY') or self.env.get('MONGODB_URI_WRITER') or self.env.get('MONGODB_URI')
+            if not uri:
+                raise RuntimeError('Inventory simulation needs MONGODB_URI_INVENTORY, MONGODB_URI_WRITER or MONGODB_URI')
+            if uri == (self.env.get('MONGODB_URI_PUBLIC') or self.env.get('MONGODB_URI')):
+                # Single-user setup: reuse the app's connection (no second pool, no second DNS/SRV lookup).
+                self._writer_client = self.client
+            else:
+                self._writer_client = AsyncMongoClient(uri, appname='catalog-discovery-inventory', **{**client_options(self.env), 'minPoolSize': 1})
+                await self._writer_client.aconnect()
+            self._writer_db = self._writer_client[db_name_for(self.profile, self.env)]
+        return self._writer_db
+
+    async def stream_db(self):
+        """Database handle for change streams, on its own client WITHOUT the per-operation timeout: a change stream is a
+        long-lived cursor that waits for events, so the API's timeoutMS would keep killing and reopening it."""
+        if self._stream_client is None:
+            from pymongo import AsyncMongoClient
+            uri = self.env.get('MONGODB_URI_INVENTORY') or self.env.get('MONGODB_URI_WRITER') or self.env.get('MONGODB_URI')
+            self._stream_client = AsyncMongoClient(uri, appname='catalog-discovery-change-streams',
+                                                   **{**client_options(self.env), 'timeoutMS': 0, 'minPoolSize': 0})
+            await self._stream_client.aconnect()
+        return self._stream_client[db_name_for(self.profile, self.env)]
+
+    async def get_inventory(self, skus: list[str]) -> dict:
+        q = {'sku': {'$in': skus}}
+        rows = await self.inventory.find(q).to_list()
+        return {'items': rows, 'debug': {'executedBy': 'MongoDB Atlas (indexed find on inventory.sku)', 'find': q}}
+
+    async def _transaction(self, txn):
+        """Run `txn(session)` as a transaction with explicit guarantees: snapshot reads, majority writes, primary.
+        with_transaction retries transient write conflicts (two shoppers on one document) within the client timeout."""
+        from pymongo import ReadPreference, WriteConcern
+        from pymongo.read_concern import ReadConcern
+        async with self._writer_client.start_session() as session:
+            return await session.with_transaction(txn, read_concern=ReadConcern('snapshot'),
+                                                  write_concern=WriteConcern('majority'), read_preference=ReadPreference.PRIMARY)
+
+    async def reserve(self, sku: str, location_id: str, qty: int, slot: dict | None = None, hold: dict | None = None) -> dict:
+        from pymongo import ReturnDocument
+        from pymongo.errors import DuplicateKeyError
+        flt, update = reserve_update(qty)
+        flt = {'_id': f'{location_id}:{sku}', **flt}
+        db = await self._writer()
+        inv = db[atp_collection(self.profile)]
+        if slot and qty > slot['limit']:
+            return {'failed': 'capacity'}
+        sflt, supd = slot_update(slot, qty) if slot else (None, None)
+
+        class _Abort(Exception):
+            pass
+
+        async def txn(session):
+            doc = await inv.find_one_and_update(flt, update, return_document=ReturnDocument.AFTER, session=session)
+            if not doc:
+                raise _Abort('stock')
+            if hold:
+                await db[RESERVATIONS_COLLECTION].insert_one(hold, session=session)
+            cap = None
+            if slot:
+                try:
+                    cap = await db[CAPACITY_COLLECTION].find_one_and_update(sflt, supd, upsert=True, return_document=ReturnDocument.AFTER,
+                                                                            session=session)
+                except DuplicateKeyError:
+                    raise _Abort('capacity') from None
+            return doc, cap
+
+        # Stock, the hold and today's pickup slot change together or not at all.
+        try:
+            doc, cap = await self._transaction(txn)
+        except _Abort as e:
+            return {'failed': str(e)}
+        ops = [{'findOneAndUpdate': {'collection': inv.name, 'filter': flt, 'update': update}}]
+        if hold:
+            ops.append({'insertOne': {'collection': RESERVATIONS_COLLECTION, 'document': {**hold, 'createdAt': '…', 'expiresAt': '…'}}})
+        if slot:
+            ops.append({'findOneAndUpdate': {'collection': CAPACITY_COLLECTION, 'filter': sflt, 'update': supd, 'upsert': True}})
+        return {'doc': doc, 'slot': {'used': cap['used'], 'limit': cap['limit']} if cap else None, 'operation': {'transaction': ops}}
+
+    async def get_holds(self, sku: str) -> list[dict]:
+        return await self.db[RESERVATIONS_COLLECTION].find({'sku': sku}).to_list()
+
+    async def expire_holds(self, sku: str) -> dict:
+        """Move this SKU's holds into the past; the TTL monitor deletes them and the change stream releases them."""
+        from datetime import datetime, timedelta, timezone
+        db = await self._writer()
+        r = await db[RESERVATIONS_COLLECTION].update_many({'sku': sku}, {'$set': {'expiresAt': datetime.now(timezone.utc) - timedelta(seconds=1)}})
+        return {'scheduled': r.modified_count}
+
+    async def clear_holds(self, sku: str) -> None:
+        """Remove holds WITHOUT releasing them (demo reset rewrites the inventory anyway). They're marked first, so the
+        change stream (which sees the pre-image) skips them."""
+        db = await self._writer()
+        await db[RESERVATIONS_COLLECTION].update_many({'sku': sku}, {'$set': {'released': 'reset'}})
+        await db[RESERVATIONS_COLLECTION].delete_many({'sku': sku})
+
+    async def release_hold(self, hold: dict) -> bool:
+        """Give a hold's units and pickup slot back, exactly once: a marker document keyed by the hold's _id is inserted
+        in the same transaction, so a redelivered change event hits a duplicate key and changes nothing."""
+        from datetime import datetime, timedelta, timezone
+        from pymongo.errors import DuplicateKeyError
+        db = await self._writer()
+        now = datetime.now(timezone.utc)
+
+        async def txn(session):
+            await db[RELEASES_COLLECTION].insert_one({'_id': hold['_id'], 'sku': hold['sku'], 'locationId': hold['locationId'],
+                                                      'qty': hold['qty'], 'releasedAt': now, 'expiresAt': now + timedelta(days=7)},
+                                                     session=session)
+            await db[atp_collection(self.profile)].update_one({'_id': f"{hold['locationId']}:{hold['sku']}"}, release_update(hold['qty']),
+                                                              session=session)
+            if hold.get('slotId'):
+                await db[CAPACITY_COLLECTION].update_one({'_id': hold['slotId'], 'used': {'$gte': hold['qty']}},
+                                                         {'$inc': {'used': -hold['qty']}}, session=session)
+        try:
+            await self._transaction(txn)
+            return True
+        except DuplicateKeyError:
+            return False
+
+    async def get_summary(self, sku: str) -> dict | None:
+        doc = await self.products.find_one({'_id': sku}, projection={ATP_SUMMARY: 1})
+        return (doc or {}).get(ATP_SUMMARY)
+
+    async def pos_sale(self, sku: str, location_id: str, qty: int) -> dict:
+        from pymongo import ReturnDocument
+        flt, update = {'_id': f'{location_id}:{sku}', 'onHand': {'$gte': qty}}, sale_update(qty)
+        db = await self._writer()
+        doc = await db[atp_collection(self.profile)].find_one_and_update(flt, update, return_document=ReturnDocument.AFTER)
+        return {'doc': doc, 'operation': {'findOneAndUpdate': {'filter': flt, 'update': update}}} if doc else {'failed': 'onHand'}
+
+    async def get_capacity(self, ids: list[str]) -> dict:
+        return {d['_id']: d for d in await self.db[CAPACITY_COLLECTION].find({'_id': {'$in': ids}}).to_list()}
+
+    async def reset_capacity(self, ids: list[str]) -> None:
+        db = await self._writer()
+        await db[CAPACITY_COLLECTION].delete_many({'_id': {'$in': ids}})
+
+    async def replace_inventory(self, docs: list[dict]) -> None:
+        from pymongo import ReplaceOne
+        db = await self._writer()
+        await db[atp_collection(self.profile)].bulk_write([ReplaceOne({'_id': d['_id']}, d, upsert=True) for d in docs], ordered=False)
+
+    async def set_availability(self, sku: str, summary: dict) -> None:
+        db = await self._writer()
+        doc = await db.products.find_one_and_update({'_id': sku}, {'$set': {ATP_SUMMARY: summary}}, projection={family_key(self.profile) or '_id': 1})
+        key = family_key(self.profile)
+        if doc and key and doc.get(key):
+            await refresh_families(self.profile, db, [doc[key]])
 
 
 async def create_atlas_engine(profile: dict, env: Mapping[str, str] | None = None) -> AtlasEngine:

@@ -10,6 +10,7 @@ import math
 import re
 from datetime import datetime, timedelta, timezone
 
+from .atp import fulfillment, generate_inventory
 from .jsutil import M32, get_path, imul, js_round, js_str, set_path, uniq
 from .profile import load_synthetic
 from .schema import SCHEMA_VERSION, validate_product
@@ -268,5 +269,6 @@ def generate_catalog(profile: dict, count: int | None = None, seed: int = 42) ->
                 '_id': f'{account_id}:reorder', 'schemaVersion': SCHEMA_VERSION, 'accountId': account_id, 'type': 'reorder',
                 'items': items, 'source': 'Order history (simulated)',
             })
-    return {'products': products, 'offers': offers, 'accountLists': account_lists,
+    inventory = generate_inventory(profile, products) if fulfillment(profile) else []
+    return {'products': products, 'offers': offers, 'accountLists': account_lists, 'inventory': inventory,
             'stats': {'requested': count, 'generated': len(products), 'capacity': capacity, 'perCategory': alloc}}

@@ -35,6 +35,13 @@ atlas dbusers update catalog_writer --role "readWrite@$DB,dbAdmin@$DB,readWrite@
 ```
 With a single `MONGODB_URI` user, give that user `readWrite` + `dbAdmin` on `$DB2`. Then run `PROFILE=northwind-outdoor uv run scripts/seed.py` and `create_indexes.py`.
 
+**Inventory (ATP) on Northwind.** The storefront reads `inventory`, `pickup_capacity` and (presenter view) `reservations`, so add `FIND@$DB2.inventory,FIND@$DB2.pickup_capacity,FIND@$DB2.reservations` to both `catalogPublicRead` and `catalogAccountRead`. The simulation and the change-stream worker write to `inventory`, `pickup_capacity`, `reservations`, `reservation_releases` (in transactions), `products`, `product_families` and `catalog_meta` (resume tokens), and open change streams on `inventory` and `reservations`, through `MONGODB_URI_INVENTORY` (falls back to `MONGODB_URI_WRITER`). For a tighter boundary, give it its own role:
+```bash
+atlas customDbRoles create catalogInventorySim --privilege "FIND@$DB2.inventory,UPDATE@$DB2.inventory,INSERT@$DB2.inventory,CHANGE_STREAM@$DB2.inventory,FIND@$DB2.pickup_capacity,UPDATE@$DB2.pickup_capacity,INSERT@$DB2.pickup_capacity,REMOVE@$DB2.pickup_capacity,FIND@$DB2.reservations,INSERT@$DB2.reservations,UPDATE@$DB2.reservations,REMOVE@$DB2.reservations,CHANGE_STREAM@$DB2.reservations,INSERT@$DB2.reservation_releases,FIND@$DB2.products,UPDATE@$DB2.products,FIND@$DB2.product_families,UPDATE@$DB2.product_families,INSERT@$DB2.product_families,REMOVE@$DB2.product_families,FIND@$DB2.catalog_meta,UPDATE@$DB2.catalog_meta,INSERT@$DB2.catalog_meta"
+```
+Enabling pre-images on `reservations` (`collMod … changeStreamPreAndPostImages`) is done by `seed.py` with the writer (`dbAdmin`). In production the change-stream worker runs as its own process with this role, not inside the web app.
+Set `INVENTORY_SIMULATION=off` to remove the write endpoints entirely.
+
 **Production notes:**
 - **One role pair per retailer database.** Custom roles name specific collections.
 - **Credentials:** rotate them (`atlas dbusers update <user> -p …`), or use OIDC / AWS IAM authentication instead of passwords.

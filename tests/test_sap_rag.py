@@ -146,3 +146,46 @@ async def test_http_ask_and_status(http):
     r = (await http.get('/api/ask', params={'q': 'prefilled syringe vaccines'})).json()
     assert r['answer'] and r['citations']
 
+
+
+def test_anthropic_gateway_config():
+    import pytest as _pytest
+    from catalog_demo.rag import create_generator
+    assert create_generator({}) is None
+    g = create_generator({'LLM_PROVIDER': 'anthropic', 'LLM_MODEL': 'm', 'AI_GATEWAY_API_KEY': 'k',
+                          'ANTHROPIC_BASE_URL': 'https://gw.example.com/anthropic/v1/'})
+    assert g.label == 'Anthropic m via gateway'
+    assert create_generator({'LLM_PROVIDER': 'anthropic', 'LLM_MODEL': 'm', 'ANTHROPIC_API_KEY': 'k'}).label == 'Anthropic m'
+    with _pytest.raises(ValueError):
+        create_generator({'LLM_PROVIDER': 'anthropic', 'LLM_MODEL': 'm', 'ANTHROPIC_API_KEY': ''})
+
+
+async def test_openai_gateway_responses_api(monkeypatch):
+    """LLM_GATEWAY_URL routes to <gateway>/<provider>/v1; Responses API by default; temperature dropped when rejected."""
+    import json as _json
+
+    import httpx as _httpx
+
+    from catalog_demo.rag import create_generator
+    seen = []
+
+    def handler(req):
+        body = _json.loads(req.content)
+        seen.append((str(req.url), req.headers.get('authorization'), 'temperature' in body))
+        if 'temperature' in body:
+            return _httpx.Response(400, json={'error': {'message': "Unsupported parameter: 'temperature'", 'param': 'temperature'}})
+        return _httpx.Response(200, json={'output': [{'type': 'reasoning'},
+                                                     {'type': 'message', 'content': [{'type': 'output_text', 'text': 'Grounded [NW-100001]'}]}]})
+
+    real = _httpx.AsyncClient
+    monkeypatch.setattr(_httpx, 'AsyncClient', lambda **kw: real(transport=_httpx.MockTransport(handler), **kw))
+    env = {'LLM_PROVIDER': 'openai', 'LLM_MODEL': 'gpt-x', 'LLM_GATEWAY_URL': 'https://gw.example.com/', 'AI_GATEWAY_API_KEY': 'gk',
+           'OPENAI_API_KEY': 'direct', 'ANTHROPIC_BASE_URL': 'https://elsewhere/anthropic'}
+    g = create_generator(env)
+    assert g.label == 'OpenAI gpt-x via gateway'
+    assert await g.generate({'system': 's', 'user': 'u'}) == 'Grounded [NW-100001]'
+    assert seen == [('https://gw.example.com/openai/v1/responses', 'Bearer gk', True),
+                    ('https://gw.example.com/openai/v1/responses', 'Bearer gk', False)]
+    # The same gateway setting serves Anthropic, ahead of a shell-wide ANTHROPIC_BASE_URL.
+    assert create_generator({**env, 'LLM_PROVIDER': 'anthropic'}).label == 'Anthropic gpt-x via gateway'
+    assert create_generator({'LLM_PROVIDER': 'openai', 'LLM_MODEL': 'm', 'OPENAI_API_KEY': 'k'}).label == 'OpenAI m'

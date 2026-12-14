@@ -63,6 +63,12 @@
       "label": "Description",
       "path": "description",
       "search": 1
+    },
+    {
+      "key": "pickupStores",
+      "label": "Pickup today at",
+      "path": "availability.pickupStores",
+      "facet": true
     }
   ],
   "categories": [
@@ -464,7 +470,8 @@
     "brandGenericDesignation",
     "manufacturer",
     "handlingFlags",
-    "status"
+    "status",
+    "availability.pickupStores"
   ],
   "contentPolicy": {
     "semanticBlockedTerms": [],
@@ -503,7 +510,8 @@
       "label": "Alex (Trailhead loyalty member)",
       "role": "loyalty-member",
       "accountId": "MEM-2001",
-      "description": "Fictional loyalty member with a home store."
+      "description": "Fictional loyalty member with a home store.",
+      "homeStore": "BOU"
     }
   ],
   "visibility": {
@@ -521,7 +529,8 @@
       "handlingFlags",
       "status",
       "sources",
-      "updatedAt"
+      "updatedAt",
+      "availability"
     ],
     "restrictedFields": [
       {
@@ -666,5 +675,70 @@
     "enabled": false,
     "label": "Add to cart",
     "disabledReason": "Checkout is outside this catalog demo."
+  },
+  "fulfillment": {
+    "collection": "inventory",
+    "lowStockThreshold": 3,
+    "locations": [
+      {
+        "id": "BOU",
+        "name": "Boulder",
+        "type": "store",
+        "onlineEnabled": true,
+        "pickup": true,
+        "shipFrom": true,
+        "safetyStock": 2,
+        "transitDays": [
+          3,
+          5
+        ],
+        "shipCutoff": "15:00",
+        "pickupCutoff": "18:00",
+        "pickupCapacity": 3
+      },
+      {
+        "id": "DEN",
+        "name": "Denver",
+        "type": "store",
+        "onlineEnabled": true,
+        "pickup": true,
+        "shipFrom": true,
+        "safetyStock": 2,
+        "transitDays": [
+          3,
+          5
+        ],
+        "shipCutoff": "15:00",
+        "pickupCutoff": "18:00",
+        "pickupCapacity": 6
+      },
+      {
+        "id": "FTC",
+        "name": "Fort Collins",
+        "type": "store",
+        "onlineEnabled": false,
+        "pickup": true,
+        "shipFrom": false,
+        "safetyStock": 1,
+        "note": "Not yet in online selling: its stock is never promised online",
+        "pickupCutoff": "18:00"
+      },
+      {
+        "id": "SLC",
+        "name": "Salt Lake City DC",
+        "type": "warehouse",
+        "onlineEnabled": true,
+        "pickup": false,
+        "shipFrom": true,
+        "safetyStock": 0,
+        "transitDays": [
+          2,
+          4
+        ],
+        "shipCutoff": "14:00"
+      }
+    ],
+    "timezone": "America/Denver",
+    "holdMinutes": 15
   }
 }

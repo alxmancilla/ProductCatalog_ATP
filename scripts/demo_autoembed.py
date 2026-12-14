@@ -30,6 +30,7 @@ def step(title: str):
 
 def run_indexes(*args: str, mode: str | None = None):
     env = {**os.environ, **({'EMBEDDING_MODE': mode} if mode else {})}
+    sys.stdout.flush()
     subprocess.run([sys.executable, str(HERE / 'create_indexes.py'), *args], env=env, check=True)
 
 

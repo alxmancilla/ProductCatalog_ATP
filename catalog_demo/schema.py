@@ -136,3 +136,68 @@ def build_account_lists_json_schema(profile: dict) -> dict:
             },
         },
     }
+
+
+def build_inventory_json_schema(profile: dict) -> dict:
+    """Validator for per-location inventory (ATP). Quantities can never go negative, even if application code is wrong."""
+    count = {'bsonType': ['int', 'long'], 'minimum': 0}
+    locs = [x['id'] for x in (profile.get('fulfillment') or {}).get('locations') or []]
+    return {
+        '$jsonSchema': {
+            'bsonType': 'object',
+            'required': ['_id', 'sku', 'productId', 'locationId', 'onHand', 'reserved', 'safetyStock', 'onlineEnabled', 'atp'],
+            'properties': {
+                '_id': {'bsonType': 'string'},
+                'schemaVersion': {'bsonType': 'int', 'minimum': 1},
+                'sku': {'bsonType': 'string', 'pattern': profile['catalog']['skuPattern']},
+                'productId': {'bsonType': 'string'},
+                'locationId': {'enum': locs} if locs else {'bsonType': 'string'},
+                'onHand': count, 'reserved': count, 'safetyStock': count, 'atp': count,
+                'onlineEnabled': {'bsonType': 'bool'},
+                'updatedAt': {'bsonType': 'date'},
+            },
+        },
+    }
+
+
+def build_capacity_json_schema(profile: dict) -> dict:
+    """Validator for per-store daily pickup capacity: `used` can never exceed `limit`, and every day expires (TTL)."""
+    locs = [x['id'] for x in (profile.get('fulfillment') or {}).get('locations') or [] if x.get('pickupCapacity')]
+    return {
+        '$jsonSchema': {
+            'bsonType': 'object',
+            'required': ['_id', 'locationId', 'date', 'limit', 'used', 'expiresAt'],
+            'properties': {
+                '_id': {'bsonType': 'string', 'pattern': r'^[A-Z0-9]+:\d{4}-\d{2}-\d{2}$'},
+                'schemaVersion': {'bsonType': 'int', 'minimum': 1},
+                'locationId': {'enum': locs} if locs else {'bsonType': 'string'},
+                'date': {'bsonType': 'string', 'pattern': r'^\d{4}-\d{2}-\d{2}$'},  # store-local business day
+                'limit': {'bsonType': ['int', 'long'], 'minimum': 1},
+                'used': {'bsonType': ['int', 'long'], 'minimum': 0},
+                'expiresAt': {'bsonType': 'date'},
+            },
+        },
+        '$expr': {'$lte': ['$used', '$limit']},
+    }
+
+
+def build_reservations_json_schema(profile: dict) -> dict:
+    """Validator for holds: positive quantity, known location, and a real expiry date for the TTL index."""
+    locs = [x['id'] for x in (profile.get('fulfillment') or {}).get('locations') or []]
+    return {
+        '$jsonSchema': {
+            'bsonType': 'object',
+            'required': ['_id', 'sku', 'locationId', 'qty', 'createdAt', 'expiresAt'],
+            'properties': {
+                '_id': {'bsonType': 'string'},
+                'schemaVersion': {'bsonType': 'int', 'minimum': 1},
+                'sku': {'bsonType': 'string', 'pattern': profile['catalog']['skuPattern']},
+                'locationId': {'enum': locs} if locs else {'bsonType': 'string'},
+                'qty': {'bsonType': ['int', 'long'], 'minimum': 1},
+                'slotId': {'bsonType': ['string', 'null']},
+                'createdAt': {'bsonType': 'date'},
+                'expiresAt': {'bsonType': 'date'},
+                'released': {'bsonType': 'string'},
+            },
+        },
+    }

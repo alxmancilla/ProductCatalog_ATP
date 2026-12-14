@@ -8,9 +8,11 @@ from __future__ import annotations
 import copy
 import math
 import re
+from datetime import datetime, timezone
 
+from ..atp import SUMMARY_FIELD as ATP_SUMMARY, compute_atp, reserve_update, sale_update, slot_update
 from ..embed import cosine
-from ..families import build_family_docs, family_key
+from ..families import build_family_doc, build_family_docs, family_key
 from ..fusion import COLLAPSE, collapse_items
 from ..jsutil import get_path, js_str, locale_key, uniq
 from ..pipelines import (FUZZY, autocomplete_pipeline, category_counts_pipeline, facet_defs, identifier_query,
@@ -44,13 +46,19 @@ class MockEngine:
     vector_mode = 'app'  # the mock always embeds in the app
     leastPrivilege = False
 
-    def __init__(self, profile: dict, products: list[dict], offers: list[dict], accountLists: list[dict] | None = None, **_):
+    def __init__(self, profile: dict, products: list[dict], offers: list[dict], accountLists: list[dict] | None = None,
+                 inventory: list[dict] | None = None, **_):
         self.profile = profile
         self.docs = [d for d in products if d.get('status') == 'active']
         self.offers_count = len(offers)
         self.account_lists = accountLists or []
+        self.inventory = {d['_id']: d for d in inventory or []}
+        self.capacity: dict[str, dict] = {}
+        self.holds: dict[str, dict] = {}
+        self.released: set[str] = set()
         paths = search_paths(profile)
-        entry = lambda d: {'d': d, 'fields': [{'boost': p['boost'], 'toks': [t for v in _values(d, p['path']) for t in tokenize(v)]} for p in paths]}  # noqa: E731
+        self._entry = lambda d: {'d': d, 'fields': [{'boost': p['boost'], 'toks': [t for v in _values(d, p['path']) for t in tokenize(v)]} for p in paths]}  # noqa: E731
+        entry = self._entry
         self.index = [entry(d) for d in self.docs]
         # product_families equivalent: one search document per family (see families.py).
         self.family_index = [entry(f) for f in build_family_docs(profile, self.docs)]
@@ -247,6 +255,106 @@ class MockEngine:
 
     async def stats(self):
         return {'products': len(self.docs), 'offers': self.offers_count}
+
+    # ------------------------------ inventory (ATP) ------------------------------
+    # Each method runs without an `await` between check and write, so it is atomic under asyncio,
+    # like the single-document conditional updates the Atlas engine uses.
+
+    async def get_inventory(self, skus: list[str]) -> dict:
+        s = set(skus)
+        rows = [copy.deepcopy(d) for d in self.inventory.values() if d['sku'] in s]
+        return {'items': rows, 'debug': {'executedBy': 'Local mock engine',
+                                         'equivalentAtlasQuery': {'find': {'sku': {'$in': skus}}, 'index': 'sku_location'}}}
+
+    async def reserve(self, sku: str, location_id: str, qty: int, slot: dict | None = None, hold: dict | None = None) -> dict:
+        d = self.inventory.get(f'{location_id}:{sku}')
+        flt, update = reserve_update(qty)
+        if not d or d['atp'] < qty:
+            return {'failed': 'stock'}
+        cap = None
+        if slot:
+            cap = self.capacity.get(slot['_id']) or {'schemaVersion': 1, **slot, 'used': 0}
+            if cap['used'] + qty > cap['limit']:
+                return {'failed': 'capacity'}
+        # Stock, hold and slot together or not at all (Atlas: one multi-document transaction).
+        d['reserved'] += qty
+        d['atp'] -= qty
+        d['updatedAt'] = datetime.now(timezone.utc)
+        ops = [{'updateOne': {'collection': 'inventory', 'filter': {'_id': d['_id'], **flt}, 'update': update}}]
+        if hold:
+            self.holds[hold['_id']] = copy.deepcopy(hold)
+            ops.append({'insertOne': {'collection': 'reservations', 'document': {**hold, 'createdAt': '…', 'expiresAt': '…'}}})
+        if cap is not None:
+            cap['used'] += qty
+            self.capacity[slot['_id']] = cap
+            sf, su = slot_update(slot, qty)
+            ops.append({'updateOne': {'collection': 'pickup_capacity', 'filter': sf, 'update': su, 'upsert': True}})
+        return {'doc': copy.deepcopy(d), 'slot': {'used': cap['used'], 'limit': cap['limit']} if cap else None,
+                'operation': {'transaction': ops}}
+
+    async def get_holds(self, sku: str) -> list[dict]:
+        return [copy.deepcopy(h) for h in self.holds.values() if h['sku'] == sku]
+
+    async def expire_holds(self, sku: str) -> dict:
+        """Mock has no TTL monitor: remove the holds now and hand them back for release."""
+        gone = [h for h in self.holds.values() if h['sku'] == sku]
+        for h in gone:
+            del self.holds[h['_id']]
+        return {'deleted': gone}
+
+    async def clear_holds(self, sku: str) -> None:
+        for h in [h for h in self.holds.values() if h['sku'] == sku]:
+            del self.holds[h['_id']]
+
+    async def release_hold(self, hold: dict) -> bool:
+        if hold['_id'] in self.released:  # idempotent, like the unique marker document on Atlas
+            return False
+        self.released.add(hold['_id'])
+        d = self.inventory.get(f"{hold['locationId']}:{hold['sku']}")
+        if d:
+            d['reserved'] = max(0, d['reserved'] - hold['qty'])
+            d['atp'] = compute_atp(d['onHand'], d['reserved'], d['safetyStock'], d['onlineEnabled'])
+        cap = self.capacity.get(hold.get('slotId') or '')
+        if cap and cap['used'] >= hold['qty']:
+            cap['used'] -= hold['qty']
+        return True
+
+    async def get_summary(self, sku: str) -> dict | None:
+        doc = next((d for d in self.docs if d['sku'] == sku), None)
+        return copy.deepcopy(doc.get(ATP_SUMMARY)) if doc else None
+
+    async def pos_sale(self, sku: str, location_id: str, qty: int) -> dict:
+        d = self.inventory.get(f'{location_id}:{sku}')
+        if not d or d['onHand'] < qty:
+            return {'failed': 'onHand'}
+        d['onHand'] -= qty
+        d['atp'] = compute_atp(d['onHand'], d['reserved'], d['safetyStock'], d['onlineEnabled'])
+        d['updatedAt'] = datetime.now(timezone.utc)
+        return {'doc': copy.deepcopy(d), 'operation': {'updateOne': {'filter': {'_id': d['_id'], 'onHand': {'$gte': qty}},
+                                                                     'update': sale_update(qty)}}}
+
+    async def get_capacity(self, ids: list[str]) -> dict:
+        return {i: copy.deepcopy(self.capacity[i]) for i in ids if i in self.capacity}
+
+    async def reset_capacity(self, ids: list[str]) -> None:
+        for i in ids:
+            self.capacity.pop(i, None)
+
+    async def replace_inventory(self, docs: list[dict]) -> None:
+        for d in docs:
+            self.inventory[d['_id']] = copy.deepcopy(d)
+
+    async def set_availability(self, sku: str, summary: dict) -> None:
+        """Update the product's search-facing summary and rebuild its family document (the search index follows)."""
+        doc = next((d for d in self.docs if d['sku'] == sku), None)
+        if not doc:
+            return
+        doc[ATP_SUMMARY] = summary
+        key = family_key(self.profile)
+        if key:
+            fam_entry = self._entry(build_family_doc(self.profile, doc[key], self.variants[doc[key]]))
+            self.family_index = [fam_entry if e['d']['_id'] == doc[key] else e for e in self.family_index]
+        self.index = [self._entry(doc) if e['d']['_id'] == doc['_id'] else e for e in self.index]
 
     async def close(self):
         pass

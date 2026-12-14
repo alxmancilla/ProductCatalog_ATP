@@ -14,7 +14,7 @@ Requires Python ≥ 3.11 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync                                   # pymongo, FastAPI, uvicorn, httpx
-uv run pytest                             # 114 focused checks
+uv run pytest                             # 134 focused checks
 uv run scripts/sap_sync.py                # dry-run a sample SAP material-master delta
 uv run python -m catalog_demo.server      # http://localhost:3000  (Masters, mock mode; API docs at /api/docs)
 PROFILE=northwind-outdoor uv run python -m catalog_demo.server
@@ -55,6 +55,27 @@ If you change the embedding provider, run steps 3–4 again, because the vector 
 | **Ask** *(RAG)* | `/api/ask` | Grounded answer with SKU citations. |
 
 **Live auto-embedding beat:** `PROFILE=<id> uv run scripts/demo_autoembed.py` walks through (1) the current indexes and pointer, (2) the `autoEmbed` index definition, (3) creating it next to the live index, waiting until READY and cutting over. The running app follows the pointer, so refreshing the Voyage AI tab shows `autoEmbed` without a restart. `--yes` skips the pauses; `--back` rolls back to the previous (app-embedded) index. Start from an app-embedded index (`EMBEDDING_MODE=app uv run scripts/create_indexes.py`) so there is something to switch from.
+
+## Available to promise (ATP) — Northwind
+
+"In stock" is not a promise. ATP is what can safely be committed to a new order, per SKU and location:
+
+    ATP = on hand − reserved − safety stock        (0 where the location is not online-enabled)
+
+Configured in the profile's optional `fulfillment` section (Northwind: Boulder, Denver, Fort Collins — not yet selling online — and the Salt Lake City DC; the member persona's `homeStore` is Boulder). Profiles without it (Masters) are unchanged.
+
+- **Two layers** (`catalog_demo/atp.py`):
+  - `inventory` collection, one document per location × SKU (`onHand`, `reserved`, `safetyStock`, `onlineEnabled`, `atp`), with a `$jsonSchema` validator that rejects negative quantities and an index on `{sku, locationId}`. The buy box always reads these exact numbers.
+  - A coarse summary on each product, `availability.pickupStores` / `availability.shipToHome`, rewritten (with its `product_families` document) **only when a location crosses zero**. It is declared as a normal profile facet ("Pickup today at") and a `vectorFilterFields` entry, so Atlas Search, browse and the `$vectorSearch` pre-filter use it without re-indexing on every sale.
+- **No overselling:** a reservation is one conditional update, `findOneAndUpdate({_id, atp: {$gte: qty}}, {$inc: {reserved: qty, atp: -qty}})`. Two shoppers racing for the last units: exactly one matches. A POS sale is an update pipeline that recomputes ATP from the stored inputs; walk-in sales may use safety stock, online reservations can't.
+- **Holds that expire** (`fulfillment.holdMinutes`, 15 on Northwind): each reservation also inserts a hold into `reservations` in the same transaction as the stock (and pickup slot). A **TTL index** on `expiresAt` deletes expired holds; a **change stream on `reservations`** with **pre-images** (`changeStreamPreAndPostImages`) receives the deleted hold and releases its units and slot in a transaction. The release is **idempotent**: it inserts a marker into `reservation_releases` keyed by the hold `_id`, so a redelivered event hits a duplicate key and changes nothing. Measured on Atlas: released 56 s after expiry (the TTL monitor runs about once a minute).
+- **Search summary kept in sync by a change stream on `inventory`** (`catalog_demo/watchers.py`): only updates that touch `atp` are delivered; the handler recomputes the product's summary and rewrites products + `product_families` only if a location crossed zero (0.3–0.8 s on Atlas). Requests no longer do this themselves. Resume tokens are saved in `catalog_meta`; at startup a **reconciliation pass** fixes any drift, and the streams open from the cluster time taken *before* it, so nothing written meanwhile is missed. The streams use their own client without the API's `timeoutMS` (a long-lived cursor would otherwise be killed every 5 s) and `maxAwaitTimeMS: 1000`. `CHANGE_STREAMS=off` disables them; mock mode runs the same handlers inline. `GET /api/status` shows `changeStreamStats`.
+- **Promise for the shopper** (`GET /api/availability?sku=`): "Pickup today at Boulder — 2 available · order within 3 h 10 min" (members see counts at their home store; guests see In stock / Low stock / Out of stock), the other stores, and "Ship to home — arrives Wed Dec 16–Fri Dec 18 · order within 1 h 58 min". A **📍 Pickup today at <home store>** chip filters any result list.
+- **Cut-off times** (store-local, `fulfillment.timezone`): orders before a location's `shipCutoff` ship the same business day, later ones (and weekends) ship the next business day; arrival adds `transitDays` in business days. After a store's `pickupCutoff`, pickup becomes "tomorrow". The countdown is shown in the buy box.
+- **Earliest delivery on result cards** (`GET /api/delivery?sku=…&sku=…`): after a results page renders, one batched, indexed `$in` query over the visible SKUs returns "🚚 Arrives Thu Dec 17" and, for members, "📍 Pickup today at Boulder". Dates depend on the clock, so they are computed per request and never stored in the search index.
+- **Store pickup capacity** (`pickupCapacity` per store per day; Boulder 3, Denver 6): a reservation at such a store takes a unit of stock **and** one of today's slots in `pickup_capacity` (`{_id: "BOU:2026-12-14", used, limit}`) inside **one multi-document transaction**: both or neither. The slot update is an upsert that only matches while `used + qty ≤ limit`; when the day is full the upsert collides on `_id` and the transaction aborts. When the slots are full, the promise and the cards switch to "Pickup tomorrow".
+- **Presenter simulation** (presenter mode, family page): the per-location arithmetic table (with today's pickup slots and each location's cut-offs) with **Reserve 1**, **POS sale**, **Race** (two parallel reservations for all remaining units), the active **Holds** with **Expire holds now**, the product's stored search summary with a **Refresh** link, and **Reset this SKU** (also clears its holds and today's pickup slots). These are the only writes the API accepts (`POST /api/inventory/{reserve,sale,reset}`); every other non-GET is still `405`. Disable with `INVENTORY_SIMULATION=off`. On Atlas they use `MONGODB_URI_INVENTORY`, else `MONGODB_URI_WRITER`, else `MONGODB_URI`. The breakdown is never returned with `AUTH_MODE=oidc`.
+- **Not in scope:** order routing after checkout, confirming a hold into an order, carrier data and a customer-selected delivery date, capacity for tomorrow and later days, geo store search (`$geoNear`), and syncing from a real OMS / POS (the inventory change stream already picks up writes from any system). Stock is never embedded or sent to the LLM.
 - **Product families:** results show one card per product (`productId`, for example "Atorvastatin calcium 20 mg Tablet") with "N options · M manufacturers". The **family page** has pack and manufacturer selectors (only dimensions that actually vary, without redundant ones), a details / all-options / documents tab set, provenance, and a buy box.
   - The **buy box** shows your price and availability, plus a **disabled "Add to order"** that explains ordering happens in the online store or EDI.
   - It also shows **"In stock in other options"**: the same product in a different pack or from another manufacturer, explicitly *not* a therapeutic substitute.
@@ -204,11 +225,11 @@ scripts/  tests/
 | `profiles/northwind-outdoor/` | Fictional outdoor-gear profile: 8 categories (tents, footwear, packs, sleeping bags, jackets, stoves & cookware, water treatment, headlamps), 360 max SKUs (320 by default), natural-language product descriptions written to show lexical vs semantic vs rerank differences |
 | `catalog_demo/` | profile loader, generator, validator, embeddings, pipelines, Atlas & mock engines, access rules, FastAPI server |
 | `scripts/` | `seed.py` (`--count`, `--dry-run`), `create_indexes.py`, `build_families.py`, `backfill_embedding_text.py`, `print_indexes.py`, `eval_semantic.py`, `sap_sync.py`, `atlas_smoke.py`, `demo_autoembed.py` (presenter walk-through: create an `autoEmbed` index live) |
-| `tests/` | 114 pytest checks |
+| `tests/` | 134 pytest checks |
 | `public/` | Demo UI (accessible labels, ARIA combobox autocomplete, loading/empty/error states) |
 | `atlas/masters-pharma/` | Generated index, validator, and synonym definitions (1024-dim Voyage and 512-dim local vector indexes; regenerate with `print_indexes.py`) |
 | `docs/DEMO_SCRIPT.md` | 6-minute presenter script (Masters) |
-| `docs/DEMO_SCRIPT_NORTHWIND_VOYAGE.md` | Presenter script for Northwind: Atlas Search vs Vector Search, Voyage AI embeddings + reranker, live `autoEmbed` index |
+| `docs/DEMO_SCRIPT_NORTHWIND_VOYAGE.md` | Presenter script for Northwind (≈12 min, 6-min short path): Atlas Search vs Vector Search, Voyage AI embeddings + reranker, live `autoEmbed` index, RAG with Claude, available to promise (delivery dates, cut-offs, pickup capacity, no overselling) |
 | `docs/PRESENTATION_15MIN.md`, `docs/presentation_15min.html` | 15-minute prospect presentation (Masters) and its self-contained HTML slide deck |
 | `docs/PROFILE_GUIDE.md` | How to reuse for another retailer |
 | `docs/SECURITY_AND_OPERATIONS.md` | Least-privilege DB users (database-enforced price boundary), blue/green search-index deployment, verified identity (`AUTH_MODE=oidc`) and the price-access audit log |
@@ -280,6 +301,34 @@ The history below was measured with the earlier Node.js version, before the port
   - "bulk bottles" suggests *Package type = Bottle*.
   - Family page with in-stock alternatives works, and the reorder list is gated.
   - The two remaining failures are the known semantic misses above.
+
+### Atlas best-practice review: inventory and promising (Dec 14 2026, MongoDB 9.0.9)
+
+**Evidence (read-only, `explain` executionStats):**
+
+| Query | Plan | Keys / docs / returned |
+|---|---|---|
+| Card badges: `inventory {sku: {$in: 24 SKUs}}` | `IXSCAN(sku_location)` → `FETCH` | 97 / 96 / 96, 0 ms |
+| Buy box: `inventory {sku}` | `IXSCAN(sku_location)` → `FETCH` | 4 / 4 / 4 |
+| Today's slots: `pickup_capacity {_id: {$in}}` | `IXSCAN(_id_)` | point lookups |
+
+No collection scans; every document examined is returned. Reservations are single-document conditional updates, or one transaction when a pickup slot is involved.
+
+**Fixed in this review:**
+- **Data lifecycle:** `pickup_capacity` had no expiry (one document per store per day, forever). It now has an `expiresAt` date (two days after the store-local day ends) and a **TTL index**, so past days delete themselves.
+- **Validation:** `pickup_capacity` had no validator. It now requires its fields and enforces `used ≤ limit` with `$expr`, even if application code is wrong (verified on Atlas: an over-capacity document is rejected, code 121).
+- **Transactions:** the stock + slot transaction now states its guarantees: `readConcern: snapshot`, `writeConcern: majority`, primary reads, bounded by the client operation timeout (`timeoutMS`), instead of relying on driver/cluster defaults.
+- **Safe defaults:** the simulation write endpoints are now **off by default with `AUTH_MODE=oidc`** (real identities); opt in with `INVENTORY_SIMULATION=on`. Demo personas keep them on.
+- **Schema versioning:** `inventory` and `pickup_capacity` documents carry `schemaVersion`, like every other collection.
+- **Connections:** the inventory writer reuses the app's connection pool when it's the same user (no second pool, no second DNS/SRV lookup) and otherwise connects at startup, so failures surface before the first click.
+
+**Recommended next (not implemented):**
+1. **Least-privilege users for Northwind.** The demo currently runs as the single `MONGODB_URI` user because the three role-scoped users can't read `catalog_demo_northwind_outdoor`. Grant the roles in `docs/SECURITY_AND_OPERATIONS.md` (including `inventory` / `pickup_capacity`) so the price boundary is enforced by the database again.
+2. ~~**Keep the availability summary in sync with a change stream**~~ **Done (Dec 14):** change stream on `inventory`, resume tokens, startup reconciliation, gap-free start, dedicated stream client. See the ATP section.
+3. ~~**Reservation expiry**~~ **Done (Dec 14):** `reservations` with TTL + pre-images, change-stream release, idempotent via `reservation_releases`. Found while testing: change streams must not share the API client's `timeoutMS` (5 s), or the cursor is killed and reopened constantly and events can be missed.
+4. **Connection string:** use the standard (non-SRV) connection string or a reliable resolver for live demos. Most startup delays and the hung first write were local DNS failures resolving the `mongodb+srv` record.
+5. **Search performance at scale:** `storedSource` for the card fields on `product_families` (lets `$search` return results without a fetch from the database), and **Search Nodes** to isolate search and vector workloads from writes, when the catalog grows to the full 15,000 SKUs.
+6. **Operations:** enable Query Profiler and Performance Advisor alerts on the cluster, `$indexStats` reviews for unused indexes, backup with point-in-time restore, and alerts on transaction aborts and write conflicts for `inventory`.
 
 ### MongoDB assessment and fixes (Nov 16 2026, read-only evidence from Atlas: `$collStats`, `$indexStats`, `explain`, 5× timed runs)
 - **Every query path uses an index.** Identifier `$or` (1 key / 1 doc), SAP sync (EXPRESS_IXSCAN), reorder `_id $in`, offers `{accountId, sku}`, category counts (covered, 0 docs examined). No collection scans, no unused indexes.

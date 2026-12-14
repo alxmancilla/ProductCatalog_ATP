@@ -17,6 +17,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import Response
 
 from . import audit
+from .atp import AtpService
 from .catalog import CatalogService, create_catalog_service
 from .env import PUBLIC_DIR, load_env_file
 from .experience import Experience, create_experience
@@ -26,6 +27,7 @@ from .profile import facet_fields_for, load_profile, public_profile
 from .rag import Rag, create_generator, create_rag
 
 STATIC_TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml'}
+SIMULATION_PATHS = {'/api/inventory/reserve', '/api/inventory/sale', '/api/inventory/expire', '/api/inventory/reset'}
 
 
 @dataclass
@@ -36,6 +38,9 @@ class Context:
     ux: Experience
     allowed_filter_paths: set
     identity: Identity
+    atp: AtpService
+    inventory_simulation: bool = True
+    watcher: object | None = None
 
 
 async def create_context(env: Mapping[str, str] | None = None, jwks_client=None) -> Context:
@@ -47,7 +52,19 @@ async def create_context(env: Mapping[str, str] | None = None, jwks_client=None)
     svc.set_status(ragLabel=rag.label, ragSimulated=rag.simulated, authMode=identity.mode, authLabel=identity.label)
     ux = create_experience(profile, svc, rag)
     allowed = {f['path'] for c in profile['categories'] for f in facet_fields_for(profile, c['id'])}
-    return Context(profile, svc, rag, ux, allowed, identity)
+    # The per-location ATP arithmetic is a presenter view: shown with demo personas, never with real (OIDC) identities.
+    atp = AtpService(profile, svc.engine, show_breakdown=identity.mode != 'oidc')
+    # The write endpoints are a presenter tool: on by default with demo personas, off with real identities unless
+    # explicitly enabled (INVENTORY_SIMULATION=on).
+    sim_setting = (env.get('INVENTORY_SIMULATION') or ('off' if identity.mode == 'oidc' else 'on')).lower()
+    simulation = atp.enabled and sim_setting not in ('off', 'false', '0')
+    watcher = None
+    # Atlas mode: change streams keep derived data in sync outside the request path (CHANGE_STREAMS=off to disable).
+    if atp.enabled and svc.mode == 'atlas' and (env.get('CHANGE_STREAMS') or 'on').lower() not in ('off', 'false', '0'):
+        from .watchers import ChangeStreamWatcher
+        watcher = await ChangeStreamWatcher(atp, svc.engine).start()
+    svc.set_status(atp={'enabled': atp.enabled, 'simulation': simulation, 'changeStreams': bool(watcher)})
+    return Context(profile, svc, rag, ux, allowed, identity, atp, simulation, watcher)
 
 
 def send(code: int, body) -> Response:
@@ -88,6 +105,8 @@ def build_app(ctx: Context | None = None, env: Mapping[str, str] | None = None) 
             print(f"\n{s['retailer']} catalog demo (Python)\n  data mode: {s['mode']} | search: {s['searchLabel']}\n"
                   f"  vector:    {s['vectorLabel']}\n  rag:       {s['ragLabel']}\n  auth:      {s['authLabel']}\n", flush=True)
         yield
+        if app.state.ctx.watcher:
+            await app.state.ctx.watcher.stop()
         await app.state.ctx.svc.engine.close()
 
     app = FastAPI(title='Catalog discovery demo', lifespan=lifespan, docs_url='/api/docs', openapi_url='/api/openapi.json')
@@ -95,7 +114,10 @@ def build_app(ctx: Context | None = None, env: Mapping[str, str] | None = None) 
 
     @app.middleware('http')
     async def guard(request: Request, call_next):
-        if request.method != 'GET':
+        # Read-only API, with one exception: the presenter's inventory simulation (INVENTORY_SIMULATION=off disables it).
+        simulated_write = (request.method == 'POST' and request.url.path in SIMULATION_PATHS
+                           and getattr(request.app.state.ctx, 'inventory_simulation', False))
+        if request.method != 'GET' and not simulated_write:
             return send(405, {'error': 'Read-only demo API'})
         audit_token = audit.begin(request.url.path)
         try:
@@ -120,7 +142,8 @@ def build_app(ctx: Context | None = None, env: Mapping[str, str] | None = None) 
 
     @app.get('/api/status')
     async def status(request: Request):
-        return send(200, c(request).svc.status)
+        ctx = c(request)
+        return send(200, {**ctx.svc.status, **({'changeStreamStats': ctx.watcher.stats} if ctx.watcher else {})})
 
     @app.get('/api/categories')
     async def categories(request: Request):
@@ -180,6 +203,51 @@ def build_app(ctx: Context | None = None, env: Mapping[str, str] | None = None) 
     @app.get('/api/under-the-hood')
     async def under(request: Request):
         return send(200, await c(request).svc.under(request.query_params.get('sku')))
+
+    @app.get('/api/availability')
+    async def availability(request: Request):
+        ctx = c(request)
+        if not ctx.atp.enabled:
+            return send(404, {'error': 'This profile has no fulfillment configuration'})
+        sku = (request.query_params.get('sku') or '').strip().upper()
+        r = await ctx.atp.availability(sku, await persona(request))
+        return send(200, r) if r else send(404, {'error': f'No inventory for {sku}'})
+
+    @app.get('/api/delivery')
+    async def delivery(request: Request):
+        """Delivery and pickup signals for the result cards on screen (computed per request, never indexed)."""
+        ctx = c(request)
+        if not ctx.atp.enabled:
+            return send(404, {'error': 'This profile has no fulfillment configuration'})
+        skus = [s.strip().upper() for s in request.query_params.getlist('sku') if s.strip()]
+        return send(200, await ctx.atp.badges(skus, await persona(request)))
+
+    def _sim_args(request: Request) -> tuple[str, str, int]:
+        qp = request.query_params
+        try:
+            qty = int(qp.get('qty') or 1)
+        except ValueError:
+            qty = 0
+        return (qp.get('sku') or '').strip().upper(), (qp.get('location') or '').strip().upper(), qty
+
+    @app.post('/api/inventory/reserve')
+    async def inventory_reserve(request: Request):
+        r = await c(request).atp.reserve(*_sim_args(request))
+        return send(200 if r['ok'] else 409, r)
+
+    @app.post('/api/inventory/sale')
+    async def inventory_sale(request: Request):
+        r = await c(request).atp.pos_sale(*_sim_args(request))
+        return send(200 if r['ok'] else 409, r)
+
+    @app.post('/api/inventory/expire')
+    async def inventory_expire(request: Request):
+        return send(200, await c(request).atp.expire_holds(_sim_args(request)[0]))
+
+    @app.post('/api/inventory/reset')
+    async def inventory_reset(request: Request):
+        r = await c(request).atp.reset(_sim_args(request)[0])
+        return send(200 if r['ok'] else 404, r)
 
     @app.get('/api/{rest:path}')
     async def unknown(rest: str):

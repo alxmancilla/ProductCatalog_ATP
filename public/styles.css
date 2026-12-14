@@ -161,3 +161,18 @@ pre { background: #0b1b26; color: #d6f5e3; padding: 1rem; border-radius: 10px; m
 .vcompare { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: .9rem; }
 .vlist { margin: 0; padding-left: 1.4rem; } .vlist li { padding: .35rem 0; border-bottom: 1px solid #eef1f4; }
 .vlist .up { color: var(--brand); font-weight: 600; font-size: .8rem; } .vlist .down { color: var(--warn); font-weight: 600; font-size: .8rem; }
+
+/* Available to promise */
+.atp { margin-top: .6rem; border-top: 1px solid var(--line); padding-top: .6rem; }
+.atp .promise { margin: .2rem 0; }
+.atp .stores { list-style: none; padding: 0; margin: .4rem 0; font-size: .85rem; }
+.atp .stores li { display: flex; justify-content: space-between; gap: .5rem; padding: .2rem 0; border-bottom: 1px solid #eef1f4; }
+.atp-math { margin-top: .6rem; font-size: .8rem; }
+.atp-math table { width: 100%; } .atp-math td, .atp-math th { padding: .2rem .3rem; text-align: right; }
+.atp-math td:first-child, .atp-math th:first-child { text-align: left; }
+.atp-math tr.off td { color: var(--muted); }
+.atp-actions { white-space: nowrap; } .atp-actions .link { font-size: .75rem; margin-left: .3rem; }
+.atp-foot { display: flex; justify-content: space-between; align-items: center; margin: .4rem 0; }
+.card .delivery { margin: .3rem 0; min-height: 1em; }
+.card .delivery .ok { color: var(--brand); } .card .delivery .mid { color: var(--warn); }
+.atp-holds { margin: .4rem 0; } .atp-holds ul { margin: .2rem 0 .2rem 1rem; padding: 0; }

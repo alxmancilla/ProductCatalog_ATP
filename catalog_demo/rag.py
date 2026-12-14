@@ -4,8 +4,9 @@ reciprocal-rank fusion), then ask an LLM to answer ONLY from the retrieved publi
 citing SKUs. Citations are verified against the retrieved set.
 
 Generation providers (env):
-  LLM_PROVIDER=openai     OPENAI_API_KEY, LLM_MODEL   (Chat Completions API)
+  LLM_PROVIDER=openai     OPENAI_API_KEY, LLM_MODEL   (Responses API; LLM_API=chat for Chat Completions)
   LLM_PROVIDER=anthropic  ANTHROPIC_API_KEY, LLM_MODEL (Messages API)
+  Through an AI gateway:  LLM_GATEWAY_URL (requests go to <gateway>/<provider>/v1) + AI_GATEWAY_API_KEY
   (unset)                 SIMULATED template answer — no LLM is called; labeled in the UI/API.
 Restricted/account fields (price, stock) are never placed in the prompt.
 """
@@ -31,6 +32,24 @@ class Generator:
         return await self._call(prompt)
 
 
+async def _post_json(url: str, headers: dict, body: dict, provider: str) -> dict:
+    """POST with temperature 0; if the model rejects `temperature` (e.g. reasoning models), retry once without it."""
+    async with httpx.AsyncClient(timeout=120) as c:
+        res = await c.post(url, headers=headers, json=body)
+        if res.status_code == 400 and 'temperature' in res.text and 'temperature' in body:
+            res = await c.post(url, headers=headers, json={k: v for k, v in body.items() if k != 'temperature'})
+    if res.status_code >= 400:
+        raise RuntimeError(f'{provider} request failed: {res.status_code} {res.text}')
+    return res.json()
+
+
+def _base_url(env: Mapping[str, str], provider: str, own_var: str, default: str) -> str:
+    """LLM_BASE_URL (explicit) > LLM_GATEWAY_URL + /<provider>/v1 > provider variable > the provider's public API.
+    The LLM_* variables win because tools often export ANTHROPIC_/OPENAI_ variables shell-wide."""
+    gateway = (env.get('LLM_GATEWAY_URL') or '').rstrip('/')
+    return (env.get('LLM_BASE_URL') or (f'{gateway}/{provider}/v1' if gateway else '') or env.get(own_var) or default).rstrip('/')
+
+
 def create_generator(env: Mapping[str, str] | None = None) -> Generator | None:
     env = os.environ if env is None else env
     provider = (env.get('LLM_PROVIDER') or '').lower()
@@ -40,35 +59,45 @@ def create_generator(env: Mapping[str, str] | None = None) -> Generator | None:
     if not model:
         raise ValueError('LLM_PROVIDER is set but LLM_MODEL is missing (set it to a current model ID from your provider).')
     if provider == 'openai':
-        key = env.get('OPENAI_API_KEY')
+        base = _base_url(env, 'openai', 'OPENAI_BASE_URL', 'https://api.openai.com/v1')
+        gateway = 'api.openai.com' not in base
+        key = (env.get('AI_GATEWAY_API_KEY') or env.get('OPENAI_API_KEY')) if gateway else env.get('OPENAI_API_KEY')
         if not key:
-            raise ValueError('LLM_PROVIDER=openai requires OPENAI_API_KEY')
-        base = env.get('OPENAI_BASE_URL') or 'https://api.openai.com/v1'
+            raise ValueError('LLM_PROVIDER=openai requires OPENAI_API_KEY (or AI_GATEWAY_API_KEY with a gateway URL)')
+        api = (env.get('LLM_API') or 'responses').lower()
+        if api not in ('responses', 'chat'):
+            raise ValueError('LLM_API must be "responses" or "chat"')
+        headers = {'authorization': f'Bearer {key}'}
+        # Reasoning models: lower effort answers much faster; grounded answers from a few excerpts rarely need more.
+        effort = env.get('LLM_REASONING_EFFORT')
 
         async def openai(p: dict) -> str:
-            async with httpx.AsyncClient(timeout=120) as c:
-                res = await c.post(f'{base}/chat/completions', headers={'authorization': f'Bearer {key}'},
-                                   json={'model': model, 'temperature': 0,
-                                         'messages': [{'role': 'system', 'content': p['system']}, {'role': 'user', 'content': p['user']}]})
-            if res.status_code >= 400:
-                raise RuntimeError(f'OpenAI request failed: {res.status_code} {res.text}')
-            return res.json()['choices'][0]['message']['content']
-        return Generator(f'OpenAI {model}', openai)
+            if api == 'responses':
+                r = await _post_json(f'{base}/responses', headers,
+                                     {'model': model, 'instructions': p['system'], 'input': p['user'], 'temperature': 0,
+                                      **({'reasoning': {'effort': effort}} if effort else {})}, 'OpenAI')
+                return '\n'.join(c['text'] for o in r.get('output') or [] if o.get('type') == 'message'
+                                 for c in o.get('content') or [] if c.get('type') == 'output_text')
+            r = await _post_json(f'{base}/chat/completions', headers,
+                                 {'model': model, 'temperature': 0,
+                                  'messages': [{'role': 'system', 'content': p['system']}, {'role': 'user', 'content': p['user']}]}, 'OpenAI')
+            return r['choices'][0]['message']['content']
+        return Generator(f"OpenAI {model}{' via gateway' if gateway else ''}", openai)
     if provider == 'anthropic':
-        key = env.get('ANTHROPIC_API_KEY')
+        base = _base_url(env, 'anthropic', 'ANTHROPIC_BASE_URL', 'https://api.anthropic.com/v1')
+        gateway = 'api.anthropic.com' not in base
+        # Through a gateway, prefer the gateway key: a shell-wide ANTHROPIC_API_KEY is usually a direct Anthropic key.
+        key = (env.get('AI_GATEWAY_API_KEY') or env.get('ANTHROPIC_API_KEY')) if gateway else env.get('ANTHROPIC_API_KEY')
         if not key:
-            raise ValueError('LLM_PROVIDER=anthropic requires ANTHROPIC_API_KEY')
+            raise ValueError('LLM_PROVIDER=anthropic requires ANTHROPIC_API_KEY (or AI_GATEWAY_API_KEY with a gateway URL)')
+        headers = {'x-api-key': key, 'anthropic-version': '2023-06-01'}
 
         async def anthropic(p: dict) -> str:
-            async with httpx.AsyncClient(timeout=120) as c:
-                res = await c.post('https://api.anthropic.com/v1/messages',
-                                   headers={'x-api-key': key, 'anthropic-version': '2023-06-01'},
-                                   json={'model': model, 'max_tokens': 700, 'temperature': 0, 'system': p['system'],
-                                         'messages': [{'role': 'user', 'content': p['user']}]})
-            if res.status_code >= 400:
-                raise RuntimeError(f'Anthropic request failed: {res.status_code} {res.text}')
-            return '\n'.join(c['text'] for c in res.json()['content'] if c.get('type') == 'text')
-        return Generator(f'Anthropic {model}', anthropic)
+            r = await _post_json(f'{base}/messages', headers,
+                                 {'model': model, 'max_tokens': 700, 'temperature': 0, 'system': p['system'],
+                                  'messages': [{'role': 'user', 'content': p['user']}]}, 'Anthropic')
+            return '\n'.join(c['text'] for c in r['content'] if c.get('type') == 'text')
+        return Generator(f"Anthropic {model}{' via gateway' if gateway else ''}", anthropic)
     raise ValueError(f'Unsupported LLM_PROVIDER "{provider}" (use openai or anthropic)')
 
 

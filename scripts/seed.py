@@ -9,6 +9,7 @@ import time
 
 from _common import arg, flag, writer_uri
 
+from catalog_demo.atp import CAPACITY_COLLECTION, RELEASES_COLLECTION, RESERVATIONS_COLLECTION, collection_name as atp_collection, fulfillment
 from catalog_demo.catalog import embed_products, set_embedding_text
 from catalog_demo.embed import create_embedder
 from catalog_demo.engines.atlas import db_name_for
@@ -16,7 +17,8 @@ from catalog_demo.families import FAMILIES_COLLECTION, build_family_docs
 from catalog_demo.generate import generate_catalog
 from catalog_demo.pipelines import EMBEDDING_MODE, product_indexes, synonym_docs
 from catalog_demo.profile import load_profile
-from catalog_demo.schema import build_account_lists_json_schema, build_json_schema, build_offers_json_schema
+from catalog_demo.schema import (build_account_lists_json_schema, build_capacity_json_schema, build_inventory_json_schema, build_json_schema,
+                                 build_offers_json_schema, build_reservations_json_schema)
 from catalog_demo.vectors import storage_format, to_stored_vectors
 
 
@@ -92,6 +94,33 @@ async def main():
         await db.products.create_indexes([IndexModel(list(i['key'].items()), **{k: v for k, v in i.items() if k != 'key'})
                                           for i in product_indexes(profile)])
         await db[offers_name].create_index([('accountId', 1), ('sku', 1)], unique=True, name='account_sku')
+
+        # Available to promise: one document per location × SKU (profiles with a `fulfillment` section only).
+        inventory = g.get('inventory') or []
+        if fulfillment(profile):
+            inv_name = atp_collection(profile)
+            await ensure_validated(inv_name, build_inventory_json_schema(profile))
+            await db[inv_name].delete_many({})
+            for i in range(0, len(inventory), 5000):
+                await db[inv_name].insert_many(inventory[i:i + 5000], ordered=False)
+            await db[inv_name].create_index([('sku', 1), ('locationId', 1)], name='sku_location')
+            print(f'Inventory: {len(inventory)} location × SKU documents in {inv_name} (validator: no negative quantities).')
+            # Daily pickup capacity: validator (used ≤ limit) + TTL so past days delete themselves.
+            await ensure_validated(CAPACITY_COLLECTION, build_capacity_json_schema(profile))
+            await db[CAPACITY_COLLECTION].delete_many({})
+            await db[CAPACITY_COLLECTION].create_index('expiresAt', expireAfterSeconds=0, name='ttl_expiresAt')
+            print(f'{CAPACITY_COLLECTION}: validator (used ≤ limit) and TTL index on expiresAt.')
+            # Holds: TTL deletes them when they expire; pre-images let the change stream see WHICH hold was deleted.
+            await ensure_validated(RESERVATIONS_COLLECTION, build_reservations_json_schema(profile))
+            await db.command({'collMod': RESERVATIONS_COLLECTION, 'changeStreamPreAndPostImages': {'enabled': True}})
+            await db[RESERVATIONS_COLLECTION].delete_many({})
+            await db[RESERVATIONS_COLLECTION].create_index('expiresAt', expireAfterSeconds=0, name='ttl_expiresAt')
+            await db[RESERVATIONS_COLLECTION].create_index('sku', name='sku')
+            # One marker per released hold (makes the release idempotent); kept 7 days.
+            await db[RELEASES_COLLECTION].delete_many({})
+            await db[RELEASES_COLLECTION].create_index('expiresAt', expireAfterSeconds=0, name='ttl_expiresAt')
+            await db.catalog_meta.delete_many({'_id': {'$regex': '^resumeToken:'}})
+            print(f'{RESERVATIONS_COLLECTION}: validator, TTL on expiresAt, change-stream pre-images; {RELEASES_COLLECTION}: TTL 7 days.')
 
         # Show the validator protecting core fields.
         try:

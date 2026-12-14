@@ -275,6 +275,15 @@ function renderSuggestions(r) {
   bindRemovableChips($('#suggestions'));
 }
 
+const PICKUP_PATH = 'availability.pickupStores';
+const homeStoreName = () => state.profile.fulfillment?.locations?.find((l) => l.id === persona()?.homeStore)?.name;
+// One click to "available for pickup at my store": the same filter as the "Pickup today at" facet.
+function pickupChip() {
+  const name = hasAtp() && homeStoreName();
+  if (!name || state.filters[PICKUP_PATH]?.includes(name) || state.last?.kind === 'identifier') return '';
+  return `<button type="button" class="chip" id="pickupChip">📍 Pickup today at ${esc(name)}</button>`;
+}
+
 function headerText(r) {
   if (r.kind === 'identifier') return `Exact match for “${esc(r.query)}”`;
   if (r.kind === 'rag') return `Answer for “${esc(r.query || state.q)}”`;
@@ -293,8 +302,9 @@ function renderResults(r) {
   const tech = state.presenter
     ? `${r.strategy ? `<span class="pill tech">${esc(r.strategy.label)}</span>` : ''}${plan ? `<span class="pill tech" title="${esc(plan.reason)}">Vector: ${plan.exact ? 'exact (ENN)' : `ANN · ${plan.candidateFactor}×`}</span>` : ''}${r.ms !== undefined ? `<span class="pill tech">${r.ms} ms</span>` : ''}`
     : '';
-  $('#resultHeader').innerHTML = `<h2>${headerText(r)}</h2><p class="muted">${count} ${activeFilterChips()} ${tech}</p>`;
+  $('#resultHeader').innerHTML = `<h2>${headerText(r)}</h2><p class="muted">${count} ${activeFilterChips()} ${pickupChip()} ${tech}</p>`;
   bindRemovableChips($('#resultHeader'));
+  $('#pickupChip')?.addEventListener('click', () => { state.filters[PICKUP_PATH] = [homeStoreName()]; state.page = 1; run(); });
   renderSuggestions(r);
   if (r.note) $('#notice').innerHTML = `<div class="notice ${r.blocked ? 'warn' : r.kind === 'identifier' ? 'info' : ['semantic', 'rag', 'hybrid'].includes(r.kind) ? 'caution' : ''}">${esc(r.note)}</div>`;
   $('#answer').innerHTML = r.kind === 'rag' && r.answer ? renderAnswer(r) : '';
@@ -304,6 +314,7 @@ function renderResults(r) {
     return;
   }
   $('#results').innerHTML = r.items.map(card).join('');
+  if (hasAtp()) loadDeliveryBadges(r.items.map((i) => i.sku));
   $('#results').querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openFamily(b.dataset.open, b.dataset.sku)));
   $('#results').querySelectorAll('[data-fav]').forEach((b) => b.addEventListener('click', () => { toggleFavorite(b.dataset.fav); b.setAttribute('aria-pressed', favorites().has(b.dataset.fav)); b.textContent = favorites().has(b.dataset.fav) ? '★' : '☆'; }));
   const totalPages = Math.ceil((fam ? r.familyTotal : r.total) / 24);
@@ -349,7 +360,8 @@ function renderVoyage(r) {
 
 function priceLine(item) {
   if (item.account) {
-    const show = item.restricted.filter((f) => f.visible && item.account[f.key] !== undefined && ['price', 'inventoryStatus'].includes(f.key));
+    const keys = hasAtp() ? ['price'] : ['price', 'inventoryStatus'];
+    const show = item.restricted.filter((f) => f.visible && item.account[f.key] !== undefined && keys.includes(f.key));
     return `<dl class="acct">${show.map((f) => `<div><dt>${esc(f.label)}</dt><dd class="${f.key === 'inventoryStatus' ? `stock ${stockClass(item.account[f.key])}` : ''}">${esc(fmt(item.account[f.key], f.format, item.account.currency))}</dd></div>`).join('')}</dl>`;
   }
   return `<p class="locked-line">🔒 Sign in as a verified account to see ${esc(restrictedLabels().toLowerCase())}</p>`;
@@ -375,6 +387,7 @@ function card(item) {
     ${variants}
     <div class="attrs">${keyAttrs.map((x) => `<span class="pill">${esc(x)}</span>`).join('')}${(item.handlingFlags || []).slice(0, 3).map((f) => `<span class="pill flag">${esc(f)}</span>`).join('')}</div>
     ${why}
+    ${hasAtp() ? `<p class="delivery tiny" data-dsku="${esc(item.sku)}"></p>` : ''}
     ${priceLine(item)}
     ${item.retrievedVia && state.presenter ? `<p class="muted tiny">Retrieved via ${item.retrievedVia.map(esc).join(' + ')}</p>` : ''}
   </article>`;
@@ -432,9 +445,10 @@ function renderFamily(f, selectedSku, tab = 'details') {
   const restricted = `<section class="buy-box">
       ${v.account
         ? `<div class="price">${esc(fmt(v.account.price, 'currency', v.account.currency))}<small> your price</small></div>
-           <p class="stock ${stockClass(v.account.inventoryStatus)}">${esc(v.account.inventoryStatus)}${v.account.quantityBand ? ` · ${esc(v.account.quantityBand)} on hand` : ''}</p>
+           ${hasAtp() ? '' : `<p class="stock ${stockClass(v.account.inventoryStatus)}">${esc(v.account.inventoryStatus)}${v.account.quantityBand ? ` · ${esc(v.account.quantityBand)} on hand` : ''}</p>`}
            ${v.account.effectiveAt ? `<p class="muted tiny">As of ${esc(fmt(v.account.effectiveAt, 'datetime'))}</p>` : ''}`
         : `<p class="locked-line">🔒 ${esc(restrictedLabels())} are visible to verified accounts only.</p>`}
+      ${hasAtp() ? `<div id="atpBox" class="atp" aria-live="polite"><p class="muted small">Checking availability…</p></div>` : ''}
       ${f.ordering ? `<button type="button" class="primary" disabled aria-describedby="orderReason">${esc(f.ordering.label)}</button><p id="orderReason" class="muted tiny">${esc(f.ordering.disabledReason)}</p>` : ''}
       ${alternatives.length ? `<div class="alts"><p class="small"><strong>In stock in other options:</strong></p>${alternatives.slice(0, 4).map((s) => {
         const alt = f.variants.find((x) => x.sku === s);
@@ -477,6 +491,84 @@ function renderFamily(f, selectedSku, tab = 'details') {
   $('#detailBody').querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => renderFamily(f, b.dataset.pick, tab)));
   $('#detailBody').querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => renderFamily(f, v.sku, b.dataset.tab)));
   $('#showDoc')?.addEventListener('click', () => openHood(v.sku));
+  if (hasAtp()) loadAvailability(v.sku);
+}
+
+/* --------------------------- available to promise --------------------------- */
+const hasAtp = () => !!state.profile.fulfillment?.locations?.length && !!state.status?.atp?.enabled;
+let atpMessage = null;
+
+// Earliest delivery / pickup for the cards on screen: one batched request after the results render.
+async function loadDeliveryBadges(skus) {
+  if (!skus.length) return;
+  const id = runId;
+  let r;
+  try { r = await api('/api/delivery', { sku: skus }); } catch { return; }
+  if (id !== runId) return;
+  document.querySelectorAll('[data-dsku]').forEach((el) => {
+    const b = r.items[el.dataset.dsku];
+    if (!b) return;
+    el.innerHTML = [b.pickup ? `<span class="${/today/.test(b.pickup) ? 'ok' : 'mid'}">📍 ${esc(b.pickup)}</span>` : '',
+      b.delivery ? `<span>🚚 ${esc(b.delivery)}</span>` : '<span class="muted">Not available to ship</span>'].filter(Boolean).join(' · ');
+  });
+}
+
+async function post(path, params) {
+  const u = new URL(path, location.origin);
+  Object.entries(params).forEach(([k, v]) => u.searchParams.set(k, v));
+  const res = await fetch(u, { method: 'POST', headers: { 'x-demo-persona': state.persona } });
+  return { status: res.status, body: await res.json().catch(() => ({})) };
+}
+
+async function loadAvailability(sku) {
+  const box = $('#atpBox');
+  if (!box) return;
+  let a;
+  try { a = await api('/api/availability', { sku }); } catch (e) { box.innerHTML = `<p class="muted small">Availability unavailable: ${esc(e.message)}</p>`; return; }
+  if (state.lastSku !== sku || !$('#atpBox')) return;
+  const p = a.promise;
+  const stores = p.stores.map((s) => `<li><span>${esc(s.name)}${s.home ? ' <span class="tag">your store</span>' : ''}</span>
+      <span class="stock ${s.pickup === 'today' ? 'ok' : s.pickup ? 'mid' : 'bad'}" title="${esc(s.reason || '')}">${s.pickup ? `Pickup ${s.pickup}` : 'Out of stock'}${s.atp !== undefined && s.atp > 0 ? ` · ${s.atp}` : ''}</span></li>`).join('');
+  const sim = state.presenter && a.breakdown && state.status.atp.simulation;
+  const table = state.presenter && a.breakdown ? `<details class="atp-math" open><summary>ATP by location <span class="muted tiny">${esc(a.rule)}</span></summary>
+      <table class="kv"><thead><tr><th>Location</th><th>On hand</th><th>Reserved</th><th>Safety</th><th>ATP</th><th title="Pickup slots used today / daily capacity">Slots</th>${sim ? '<th></th>' : ''}</tr></thead><tbody>
+      ${a.breakdown.map((b) => `<tr class="${b.onlineEnabled ? '' : 'off'}"><td>${esc(b.name)}${b.onlineEnabled ? '' : ' <span class="tag warn">not online</span>'}${b.type === 'warehouse' ? ' <span class="tag">DC</span>' : ''}
+          <div class="muted tiny">${[b.shipCutoff && `ships same day before ${b.shipCutoff}`, b.pickupCutoff && `pickup orders before ${b.pickupCutoff}`].filter(Boolean).map(esc).join(' · ')}</div></td>
+        <td>${b.onHand}</td><td>−${b.reserved}</td><td>−${b.safetyStock}</td><td><strong>${b.atp}</strong></td>
+        <td>${b.slots ? `<span class="${b.slots.used >= b.slots.limit ? 'stock bad' : ''}">${b.slots.used}/${b.slots.limit}</span>` : '—'}</td>
+        ${sim ? `<td class="atp-actions"><button type="button" class="link" data-act="reserve" data-loc="${esc(b.locationId)}" ${b.atp < 1 ? 'disabled' : ''}>Reserve 1</button>
+          <button type="button" class="link" data-act="sale" data-loc="${esc(b.locationId)}" ${b.onHand < 1 ? 'disabled' : ''}>POS sale</button>
+          <button type="button" class="link" data-act="race" data-loc="${esc(b.locationId)}" data-n="${b.atp}" ${b.atp < 1 ? 'disabled' : ''} title="Two shoppers try to reserve all ${b.atp} remaining at once">Race</button></td>` : ''}</tr>`).join('')}
+      </tbody></table>
+      ${sim ? '<div class="atp-foot"><button type="button" class="link" data-act="reset">Reset this SKU</button><span class="muted tiny">Simulated writes to the inventory collection</span></div>' : ''}
+      ${a.holds ? `<div class="atp-holds small"><strong>Holds</strong> <span class="muted tiny">(expire after ${a.holdMinutes} min · TTL index + change stream)</span>
+        ${a.holds.length ? `<ul>${a.holds.map((h) => `<li>${esc(h.locationId)}: ${h.holds} hold(s), ${h.qty} unit(s) · next expiry ${esc(h.expiresIn)}</li>`).join('')}</ul>
+          ${sim ? '<button type="button" class="link" data-act="expire">Expire holds now</button>' : ''}` : '<span class="muted tiny"> none</span>'}</div>` : ''}
+      ${a.searchSummary ? `<p class="muted tiny">Search summary on the product: pickup at ${esc((a.searchSummary.stored?.pickupStores || []).join(', ') || '—')} · synced by ${esc(a.searchSummary.syncedBy)} · <button type="button" class="link tiny" data-act="refresh">Refresh</button></p>` : ''}
+      ${atpMessage ? `<div class="notice ${atpMessage.ok ? 'info' : 'warn'} small">${atpMessage.html}</div>` : ''}</details>` : '';
+  box.innerHTML = `<p class="promise"><strong>${esc(p.pickupLabel)}</strong></p>
+    <p class="promise">${esc(p.shipLabel)}</p>
+    <ul class="stores">${stores}</ul>${table}`;
+  box.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => atpAction(sku, b.dataset.act, b.dataset.loc, Number(b.dataset.n || 1))));
+}
+
+async function atpAction(sku, act, loc, n) {
+  if (act === 'refresh') return loadAvailability(sku);
+  let html, ok = true;
+  if (act === 'race') {
+    // Two shoppers ask for all remaining units at the same moment: the conditional update lets exactly one win.
+    const rs = await Promise.all([post('/api/inventory/reserve', { sku, location: loc, qty: n }), post('/api/inventory/reserve', { sku, location: loc, qty: n })]);
+    html = `<strong>Race for the last ${n} at ${esc(loc)}:</strong><br>${rs.map((r, i) => `Shopper ${i + 1}: ${esc(r.body.message || r.status)}`).join('<br>')}`;
+    const won = rs.find((r) => r.body.ok);
+    if (won?.body.search) html += `<br><span class="muted">${esc(won.body.search.note)}</span>`;
+  } else {
+    const r = await post(`/api/inventory/${act}`, { sku, location: loc || '', qty: 1 });
+    ok = !!r.body.ok;
+    html = esc(r.body.message || `Request failed (${r.status})`) + (r.body.search ? `<br><span class="muted">${esc(r.body.search.note)}</span>` : '');
+  }
+  atpMessage = { ok, html };
+  await loadAvailability(sku);
+  atpMessage = null;
 }
 
 /* ------------------------------- reorder list ------------------------------- */
