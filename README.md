@@ -14,7 +14,7 @@ Requires Python ≥ 3.11 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync                                   # pymongo, FastAPI, uvicorn, httpx
-uv run pytest                             # 111 focused checks
+uv run pytest                             # 114 focused checks
 uv run scripts/sap_sync.py                # dry-run a sample SAP material-master delta
 uv run python -m catalog_demo.server      # http://localhost:3000  (Masters, mock mode; API docs at /api/docs)
 PROFILE=northwind-outdoor uv run python -m catalog_demo.server
@@ -42,7 +42,19 @@ If you change the embedding provider, run steps 3–4 again, because the vector 
   - **Question** → grounded answer with SKU citations.
   - **No keyword matches** → closest semantic matches, with a clear note and "remove filter" chips.
 
-  The technical tabs (Keyword / Describe it / Ask), similarity scores, routing labels, timings and "Under the hood" are behind a **Presenter mode** switch.
+  The technical tabs (Atlas Search / Describe it / Voyage AI / Ask), similarity scores, routing labels, timings and "Under the hood" are behind a **Presenter mode** switch.
+
+## Presenter tabs
+
+| Tab | Endpoint | What it shows |
+| --- | --- | --- |
+| **Smart search** | `/api/find` | The shopper's single box (routing above). |
+| **Atlas Search** *(lexical · SKU)* | `/api/search` | Pure `$search`: weighted fields, synonyms, phrase boost, 1-edit fuzzy, autocomplete, facets, exact SKU lookup. No vectors and no Voyage calls, so it contrasts cleanly with the next two tabs. |
+| **Describe it** *(Vector Search)* | `/api/semantic` | `$vectorSearch` with pre-filters, optionally reranked. |
+| **Voyage AI** *(embed + rerank)* | `/api/voyage` | Model cards (embedding model and dims, who embeds — app or Atlas, active vector index type `vector`/`autoEmbed`, rerank model), the active vector index definition, and **one** `$vectorSearch` shown twice side by side: embedding-similarity order vs Voyage rerank order, with ▲/▼ rank changes and both scores. |
+| **Ask** *(RAG)* | `/api/ask` | Grounded answer with SKU citations. |
+
+**Live auto-embedding beat:** `PROFILE=<id> uv run scripts/demo_autoembed.py` walks through (1) the current indexes and pointer, (2) the `autoEmbed` index definition, (3) creating it next to the live index, waiting until READY and cutting over. The running app follows the pointer, so refreshing the Voyage AI tab shows `autoEmbed` without a restart. `--yes` skips the pauses; `--back` rolls back to the previous (app-embedded) index. Start from an app-embedded index (`EMBEDDING_MODE=app uv run scripts/create_indexes.py`) so there is something to switch from.
 - **Product families:** results show one card per product (`productId`, for example "Atorvastatin calcium 20 mg Tablet") with "N options · M manufacturers". The **family page** has pack and manufacturer selectors (only dimensions that actually vary, without redundant ones), a details / all-options / documents tab set, provenance, and a buy box.
   - The **buy box** shows your price and availability, plus a **disabled "Add to order"** that explains ordering happens in the online store or EDI.
   - It also shows **"In stock in other options"**: the same product in a different pack or from another manufacturer, explicitly *not* a therapeutic substitute.
@@ -110,7 +122,7 @@ Rendered diagrams (solution overview, Smart search routing, request path): [`doc
 - **`catalog_family_search`**: the same mappings on `product_families`, used by keyword search and browse. A family matches a filter when any of its variants does.
 - **Card variant:** each family card shows one SKU. Browse picks, with a `$lookup` into `products` (served by `{productId, _id}`), the SKU matching the most active filters, then the lowest SKU. With a query, a second `$search` on `catalog_search`, restricted with `in` to the page's families (≤ 24), picks the most relevant SKU that satisfies every filter (2 round trips).
 - **Paging:** numbered pages use `$skip` over families. The API also returns `nextPageToken` (`$meta: "searchSequenceToken"`); pass it back as `after=` for cursor paging with `searchAfter`. Both were checked on Atlas to return every family exactly once, in the same order.
-- **Query (one round trip):** `$search` uses the `facet` collector around a `compound` operator, followed by `$facet { docs: [$skip, $limit, $project], meta: [$replaceWith: "$$SEARCH_META"] }`. This returns the results page, facet buckets and total count in a single call. `compound.should` has one weighted `text` clause per boost tier, not per field (8 clauses instead of 17), each using synonyms. It also has a `phrase` boost, a fuzzy `text` clause (maxEdits 1) and `autocomplete`. `compound.filter` holds `equals` clauses for category, status and facets, so filters decide what is included and scoring decides only the order. Facets use `type: "string"` on `token` fields. Counts use `count: { type: "lowerBound", threshold: 1000 }`, which is exact up to 1,000 and cheaper above that; the UI shows "1,000+".
+- **Query (one round trip):** `$search` uses the `facet` collector around a `compound` operator, followed by `$facet { docs: [$skip, $limit, $project], meta: [$replaceWith: "$$SEARCH_META"] }`. This returns the results page, facet buckets and total count in a single call. `compound.should` has one weighted `text` clause per boost tier, not per field (8 clauses instead of 17), each using synonyms. It also has a `phrase` boost, a fuzzy `text` clause (`maxEdits: 1`, `prefixLength: 1` on `name` and `description`, boost 0.5, so a single typo after the first letter still matches — `tentt`, `hedlamp` — but ranks below exact hits) and `autocomplete` (also fuzzy, same `FUZZY` setting in `pipelines.py`). Mock mode approximates the same rule (one insertion, deletion, substitution or adjacent swap; words of 3+ letters). `compound.filter` holds `equals` clauses for category, status and facets, so filters decide what is included and scoring decides only the order. Facets use `type: "string"` on `token` fields. Counts use `count: { type: "lowerBound", threshold: 1000 }`, which is exact up to 1,000 and cheaper above that; the UI shows "1,000+".
 - **`catalog_vector`** (Vector Search): `vector` on `embedding` (`cosine`, 512 local or 1024 Voyage dims, `scalar` quantization), plus `filter` fields from `profile.vectorFilterFields`. The query is `$vectorSearch` as the first stage, with an MQL pre-filter (`$eq` / `$in` / `$and`). A small **query planner** (`vector_plan()` in `catalog.py`) chooses the mode from cached category counts:
   - pre-filter keeps < 5% of the catalog (for example Vaccines or Specialty) → **exact (ENN)** search, so recall isn't lost to approximate search;
   - broad category plus attribute filters → ANN with `numCandidates = 40 × limit`;
@@ -123,7 +135,7 @@ Rendered diagrams (solution overview, Smart search routing, request path): [`doc
 **Verified against current MongoDB docs (Nov 2026):**
 - `$vectorSearch` syntax and limits: must be the first stage, `numCandidates` ≤ 10,000, filters must use indexed `filter` fields. BSON float32 vectors need PyMongo ≥ 4.10.
 - Atlas **Automated Embedding** (`autoEmbed`) is GA (Aug 2026) and supported here with `EMBEDDING_MODE=atlas` (see Embeddings).
-- Hybrid fusion: `$rankFusion` requires MongoDB 8.0+ (`$scoreFusion` 8.3+). The interactive Keyword and Describe-it tabs stay separate, visible paths with shared filters. **RAG retrieval** is hybrid. In Atlas mode on 8.0+ it uses a single `$rankFusion` query (vector + limited `$search`, with `$project` applied after fusion). On older clusters, or in mock mode, it runs two parallel results-only queries (no facets or count) fused with the same RRF formula (k = 60) in app code. This is detected from `buildInfo` and can be overridden with `HYBRID_FUSION=server|app`.
+- Hybrid fusion: `$rankFusion` requires MongoDB 8.0+ (`$scoreFusion` 8.3+). The interactive Atlas Search and Describe-it tabs stay separate, visible paths with shared filters. **RAG retrieval** is hybrid. In Atlas mode on 8.0+ it uses a single `$rankFusion` query (vector + limited `$search`, with `$project` applied after fusion). On older clusters, or in mock mode, it runs two parallel results-only queries (no facets or count) fused with the same RRF formula (k = 60) in app code. This is detected from `buildInfo` and can be overridden with `HYBRID_FUSION=server|app`.
 
 ## Embeddings
 
@@ -189,13 +201,14 @@ scripts/  tests/
 | Path | What |
 | --- | --- |
 | `profiles/masters-pharma/` | Default profile + synthetic templates (7 categories, 15,251 max SKUs) |
-| `profiles/northwind-outdoor/` | Compact fictional non-pharma profile |
+| `profiles/northwind-outdoor/` | Fictional outdoor-gear profile: 8 categories (tents, footwear, packs, sleeping bags, jackets, stoves & cookware, water treatment, headlamps), 360 max SKUs (320 by default), natural-language product descriptions written to show lexical vs semantic vs rerank differences |
 | `catalog_demo/` | profile loader, generator, validator, embeddings, pipelines, Atlas & mock engines, access rules, FastAPI server |
-| `scripts/` | `seed.py` (`--count`, `--dry-run`), `create_indexes.py`, `build_families.py`, `backfill_embedding_text.py`, `print_indexes.py`, `eval_semantic.py`, `sap_sync.py`, `atlas_smoke.py` |
-| `tests/` | 111 pytest checks |
+| `scripts/` | `seed.py` (`--count`, `--dry-run`), `create_indexes.py`, `build_families.py`, `backfill_embedding_text.py`, `print_indexes.py`, `eval_semantic.py`, `sap_sync.py`, `atlas_smoke.py`, `demo_autoembed.py` (presenter walk-through: create an `autoEmbed` index live) |
+| `tests/` | 114 pytest checks |
 | `public/` | Demo UI (accessible labels, ARIA combobox autocomplete, loading/empty/error states) |
 | `atlas/masters-pharma/` | Generated index, validator, and synonym definitions (1024-dim Voyage and 512-dim local vector indexes; regenerate with `print_indexes.py`) |
-| `docs/DEMO_SCRIPT.md` | 6-minute presenter script |
+| `docs/DEMO_SCRIPT.md` | 6-minute presenter script (Masters) |
+| `docs/DEMO_SCRIPT_NORTHWIND_VOYAGE.md` | Presenter script for Northwind: Atlas Search vs Vector Search, Voyage AI embeddings + reranker, live `autoEmbed` index |
 | `docs/PRESENTATION_15MIN.md`, `docs/presentation_15min.html` | 15-minute prospect presentation (Masters) and its self-contained HTML slide deck |
 | `docs/PROFILE_GUIDE.md` | How to reuse for another retailer |
 | `docs/SECURITY_AND_OPERATIONS.md` | Least-privilege DB users (database-enforced price boundary), blue/green search-index deployment, verified identity (`AUTH_MODE=oidc`) and the price-access audit log |
@@ -219,10 +232,11 @@ The history below was measured with the earlier Node.js version, before the port
 - Keyword: ingredient ranking, `unit dose` ranking, `ud` synonym, autocomplete, category + attribute filters, category-adaptive facets.
 - Exact SKU: case-insensitive and deterministic. An unknown SKU returns 0 results (no fuzzy guess). A SKU typed into semantic search goes to exact lookup.
 - Access boundary: public, pending, unknown, and missing personas get no restricted values (in the service and over HTTP). Buyers get only the configured keys, and the two accounts get different prices. Northwind members get `price` + `inventoryStatus` only.
-- Semantic: 7 labeled Masters queries and 2 Northwind queries; pre-filters respected; clinical queries refused; disclaimer and simulated label present.
+- Semantic: 7 labeled Masters queries and 6 Northwind queries; pre-filters respected; clinical queries refused; disclaimer and simulated label present.
+- Fuzzy (added Dec 2026): `FUZZY` is `maxEdits 1 / prefixLength 1`; the mock matches `tnet` / `tentt` but not `rent`. Voyage AI tab (`voyage_compare`): one vector search, first-stage vs reranked order, model and index info, no-reranker fallback.
 - Atlas definitions: every facet path is mapped as `token`; `$vectorSearch` is the first stage and only uses indexed filters; the keyword `$project` excludes restricted fields and embeddings.
 
-`uv run scripts/eval_semantic.py` (simulated embeddings, 700-SKU seed): **hit@1 7/7, mean P@5 0.94** (the prefilled-syringe query scores 0.60 because only 3 matching SKUs exist in the seed). Northwind: hit@1 2/2, P@5 0.90.
+`uv run scripts/eval_semantic.py` (simulated embeddings, 700-SKU seed): **hit@1 7/7, mean P@5 0.94** (the prefilled-syringe query scores 0.60 because only 3 matching SKUs exist in the seed). Northwind (original 2 queries, 140-SKU catalog): hit@1 2/2, P@5 0.90 — rerun after the Dec 2026 expansion to 6 queries / 320 SKUs.
 
 ### First Atlas run (Nov 16 2026: MongoDB 9.0.7, Voyage `voyage-4-lite` via the Atlas-issued key, 700 SKUs) — `uv run scripts/atlas_smoke.py`
 - **Infrastructure: 15/15 pass.**

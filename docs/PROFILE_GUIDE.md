@@ -7,11 +7,11 @@ The application code is shared. Everything retailer-specific is in `profiles/<id
 | `profile.json` | Retailer identity, categories, attributes, search weights, facets, synonyms, personas/roles, public vs restricted fields, example queries, content guardrails |
 | `synthetic.json` | Templates used to generate **fictional** products and account offers at any scale |
 
-Select a profile with `PROFILE=<id>`. `profiles/northwind-outdoor/` is a fictional outdoor-gear retailer that proves the same code works for a non-pharmaceutical catalog with different categories, roles, and restricted fields. Northwind shows member price and pickup availability only; it has no quantity band.
+Select a profile with `PROFILE=<id>`. `profiles/northwind-outdoor/` is a fictional outdoor-gear retailer that proves the same code works for a non-pharmaceutical catalog with different categories, roles, and restricted fields. Northwind shows member price and pickup availability only; it has no quantity band. It has 8 categories and hand-written family descriptions (see `_story` below), so it also works as the Voyage AI / Atlas Search showcase (`docs/DEMO_SCRIPT_NORTHWIND_VOYAGE.md`).
 
 ## Steps to onboard a new retailer (≈1–2 hours for a demo)
 
-1. **Copy** `profiles/northwind-outdoor` to `profiles/<new-id>` (it is the smallest example).
+1. **Copy** `profiles/northwind-outdoor` to `profiles/<new-id>` (it is the smaller example).
 2. **`retailer`**: name, tagline, audience note, disclaimer (always state data is fictional).
 3. **`catalog`**: `targetScale`, `defaultSeedCount`, `currency`, `skuPrefix`, `skuPattern` (regex used for exact-lookup detection *and* the schema validator), `productIdPrefix`.
 4. **`commonAttributes`**: shared fields. `search` = lexical boost, `autocomplete` = type-ahead, `facet` = filter.
@@ -25,6 +25,9 @@ Select a profile with `PROFILE=<id>`. `profiles/northwind-outdoor/` is a fiction
 11. **`visibility`**: `publicProductFields` is the whitelist returned to everyone. `restrictedFields` lists the account-specific fields returned only to entitled roles. The fields themselves come from the `offers` collection. Profile validation rejects a field that is listed both ways.
 12. **`discoveryExamples`**: chips shown in the UI. The `semantic[].expect` entries also serve as the evaluation set (`uv run scripts/eval_semantic.py`), so give each query an expected `category`, `anyFlag` or `attribute`.
 13. **`synthetic.json`**: per category, `families` (base products) × `pools` (variant dimensions such as size, pack, or maker), along with `nameTemplate` and `descriptionTemplate` (`{field}` / `{attributes.x}`). `_basePrice` and `_priceFactor` only feed synthetic offers and are never stored on products. Capacity = families × pool sizes. The generator reports an error if you ask for more.
+    - Any family key starting with `_` is available to templates but never stored as its own field. Northwind uses `_line` (product line) and `_story` (a sentence or two of natural-language copy, used as `"{_story} {_line} …"` in `descriptionTemplate`). Rich, everyday wording in descriptions is what lets vector search and the reranker beat keyword search; attribute-only descriptions mostly repeat the name.
+    - A family can override a category pool (e.g. Northwind's hydration vest uses `pools.volume` = `5 L` / `12 L` instead of the pack sizes).
+    - With the simulated local embedder, `semanticHints` terms match as substrings, so a product name like "River…" counts toward a "river" concept. If a `discoveryExamples.semantic` test picks the wrong category, check the stories and names for hint words.
 14. Run `PROFILE=<new-id> uv run scripts/eval_semantic.py` and `PROFILE=<new-id> uv run python -m catalog_demo.server`. `uv run pytest` checks the shipped profiles; add tests for your profile next to `tests/test_catalog.py` if you need them.
 15. For Atlas: `uv run scripts/print_indexes.py`, then `uv run scripts/seed.py`, then `uv run scripts/create_indexes.py`.
 
@@ -32,7 +35,7 @@ Select a profile with `PROFILE=<id>`. `profiles/northwind-outdoor/` is a fiction
 ### Shopper-experience settings
 - `synthetic.json → categories.<id>.titleTemplate`: the shopper-facing **title** of a product family, without pack details (for example `{activeIngredient} {attributes.strength} {attributes.dosageForm}`). The SKU-level `name` keeps the full detail.
 - `search.collapseField` (default `productId`): how results are grouped into families. The family page builds its selectors automatically from attributes that vary within the family.
-- `categories[].icon` (`tablet`, `box`, `vial`, `tube`, `syringe`, `tent`, `boot`, `pack`) and `categories[].documents` (document types listed on the family page).
+- `categories[].icon` (`tablet`, `box`, `vial`, `tube`, `syringe`, `tent`, `boot`, `pack`, `bag`, `jacket`, `stove`, `drop`, `lamp`) and `categories[].documents` (document types listed on the family page).
 - `accountData.reorder` (`label`, `itemsPerAccount`): the account reorder list, gated like other account data.
 - `ordering` (`label`, `disabledReason`): the disabled order button and the explanation shown to buyers.
 - `embedding.leadAttributes` / `embedding.flagPhrases`: which attributes lead the embedding text, and plain-language phrases for handling flags. The phrases also power "Narrow down" suggestions.

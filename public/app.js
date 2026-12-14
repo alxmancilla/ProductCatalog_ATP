@@ -42,6 +42,11 @@ const ICONS = {
   tent: '<path d="M14 60 40 18 66 60z"/><path d="M40 60 40 34 50 60z" fill="#fff" opacity=".6"/>',
   boot: '<path d="M26 18h16v26l20 8v10H22z"/>',
   pack: '<rect x="24" y="20" width="32" height="42" rx="8"/><rect x="30" y="34" width="20" height="12" rx="3" fill="#fff" opacity=".6"/>',
+  bag: '<rect x="18" y="26" width="44" height="30" rx="15"/><line x1="30" y1="30" x2="30" y2="52" stroke="#fff" stroke-width="2"/>',
+  jacket: '<path d="M30 16h20l14 10-6 10-6-4v30H28V32l-6 4-6-10z"/><line x1="40" y1="20" x2="40" y2="62" stroke="#fff" stroke-width="2"/>',
+  stove: '<rect x="22" y="44" width="36" height="16" rx="3"/><path d="M40 22c6 6 6 12 0 18-6-6-6-12 0-18z"/>',
+  drop: '<path d="M40 14C50 30 58 40 58 50a18 18 0 0 1-36 0c0-10 8-20 18-36z"/>',
+  lamp: '<rect x="16" y="34" width="48" height="8" rx="4"/><circle cx="40" cy="38" r="10"/><circle cx="40" cy="38" r="5" fill="#fff" opacity=".7"/>',
 };
 function productImage(category, size = 'sm') {
   const c = catOf(category);

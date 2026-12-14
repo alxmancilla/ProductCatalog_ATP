@@ -17,7 +17,7 @@
   "categories": {
     "tents": {
       "nameTemplate": "{brand} {_line} {attributes.capacity} Tent",
-      "descriptionTemplate": "{_line} {attributes.season} tent for {attributes.capacity}, trail weight {attributes.trailWeight}. Made by {manufacturer}.",
+      "descriptionTemplate": "{_story} {_line} {attributes.season} tent for {attributes.capacity}, trail weight {attributes.trailWeight}. Made by {manufacturer}.",
       "defaults": {
         "brandGenericDesignation": "Core"
       },
@@ -48,7 +48,8 @@
           "handlingFlags": [
             "Ultralight"
           ],
-          "_basePrice": 380
+          "_basePrice": 380,
+          "_story": "A single-wall shelter that packs down smaller than a water bottle, built for thru-hikers counting every gram on long trails. Trekking-pole pitch, no poles to carry."
         },
         {
           "brand": "Northwind",
@@ -57,7 +58,8 @@
             "season": "3-season",
             "trailWeight": "3.4 kg"
           },
-          "_basePrice": 220
+          "_basePrice": 220,
+          "_story": "Roomy, near-vertical walls you can sit up in, two doors and big vestibules for muddy boots. The easy family pick for car camping and lakeside weekends."
         },
         {
           "brand": "Northwind",
@@ -69,14 +71,15 @@
           "handlingFlags": [
             "Waterproof"
           ],
-          "_basePrice": 520
+          "_basePrice": 520,
+          "_story": "Geodesic pole structure that sheds heavy snow loads and stands firm in gale-force wind above the treeline. Built for winter mountaineering and expedition base camps."
         }
       ],
       "titleTemplate": "{brand} {_line} {attributes.capacity} Tent"
     },
     "footwear": {
       "nameTemplate": "{brand} {_line} {attributes.style} — size {attributes.size}",
-      "descriptionTemplate": "{_line} {attributes.style}, {attributes.waterproofing}. Made by {manufacturer}.",
+      "descriptionTemplate": "{_story} {_line} {attributes.style}, {attributes.waterproofing}. Made by {manufacturer}.",
       "defaults": {
         "brandGenericDesignation": "Core"
       },
@@ -107,7 +110,8 @@
           "handlingFlags": [
             "Waterproof"
           ],
-          "_basePrice": 160
+          "_basePrice": 160,
+          "_story": "Keeps your feet bone-dry through puddles, creek crossings and all-day downpours, with a grippy lug sole for slick rock and ankle support for heavy loads."
         },
         {
           "brand": "Northwind",
@@ -119,14 +123,42 @@
           "handlingFlags": [
             "Ultralight"
           ],
-          "_basePrice": 120
+          "_basePrice": 120,
+          "_story": "Feels like a running shoe on the trail: fast, nimble and drains quickly after a creek crossing. Favored by fastpackers and ultrarunners."
+        },
+        {
+          "brand": "Northwind",
+          "_line": "Snowline",
+          "attributes": {
+            "style": "Insulated winter boot",
+            "waterproofing": "Waterproof membrane"
+          },
+          "handlingFlags": [
+            "Waterproof",
+            "Insulated"
+          ],
+          "_basePrice": 210,
+          "_story": "Toasty toes in deep snow and sub-zero mornings: 400 g insulation, a felt liner and a rubber shell that keeps slush out. Gaiter hook and microspike-ready sole."
+        },
+        {
+          "brand": "Cedarline",
+          "_line": "Canyonwalk",
+          "attributes": {
+            "style": "Water sandal",
+            "waterproofing": "Quick-dry, open design"
+          },
+          "handlingFlags": [
+            "Quick-dry"
+          ],
+          "_basePrice": 70,
+          "_story": "Made for wading, canyoneering and rafting trips: grippy sole on slippery creek stones, toe protection and straps that shed water in minutes in the sun."
         }
       ],
       "titleTemplate": "{brand} {_line} {attributes.style}"
     },
     "packs": {
       "nameTemplate": "{brand} {_line} {attributes.volume} Pack",
-      "descriptionTemplate": "{_line} pack, {attributes.volume}, {attributes.frame}. Made by {manufacturer}.",
+      "descriptionTemplate": "{_story} {_line} pack, {attributes.volume}, {attributes.frame}. Made by {manufacturer}.",
       "defaults": {
         "brandGenericDesignation": "Core"
       },
@@ -156,7 +188,8 @@
           "handlingFlags": [
             "Ultralight"
           ],
-          "_basePrice": 90
+          "_basePrice": 90,
+          "_story": "A no-fuss companion for summit hikes and city-to-trail days, with room for lunch, a warm layer and a water bladder."
         },
         {
           "brand": "Northwind",
@@ -168,10 +201,354 @@
             "Rain cover included",
             "Waterproof"
           ],
-          "_basePrice": 240
+          "_basePrice": 240,
+          "_story": "Carries multi-day loads comfortably with a load-lifting suspension and hip belt that moves weight to your hips. Comes with a rain cover for stormy approaches."
+        },
+        {
+          "brand": "Northwind",
+          "_line": "Ascent Hydration",
+          "attributes": {
+            "frame": "Running vest"
+          },
+          "handlingFlags": [
+            "Ultralight"
+          ],
+          "_basePrice": 110,
+          "pools": {
+            "volume": {
+              "field": "attributes.volume",
+              "values": [
+                "5 L",
+                "12 L"
+              ]
+            }
+          },
+          "_story": "A bounce-free vest for trail running and fast summits, with soft flasks up front so you can drink without stopping."
         }
       ],
       "titleTemplate": "{brand} {_line} {attributes.volume} Pack"
+    },
+    "sleeping-bags": {
+      "nameTemplate": "{brand} {_line} {attributes.tempRating} Sleeping Bag — {attributes.length}",
+      "descriptionTemplate": "{_story} {_line} sleeping bag, {attributes.fill}, rated {attributes.tempRating}. Made by {manufacturer}.",
+      "defaults": {
+        "brandGenericDesignation": "Core"
+      },
+      "poolOrder": [
+        "length",
+        "maker"
+      ],
+      "pools": {
+        "length": {
+          "field": "attributes.length",
+          "values": [
+            "Regular",
+            "Long"
+          ]
+        },
+        "maker": "makers"
+      },
+      "families": [
+        {
+          "brand": "Northwind",
+          "_line": "Emberdown",
+          "attributes": {
+            "tempRating": "20°F / -7°C",
+            "fill": "850-fill goose down"
+          },
+          "handlingFlags": [
+            "Ultralight",
+            "Packable"
+          ],
+          "_basePrice": 420,
+          "_story": "Lofty, featherweight warmth that keeps you cozy through freezing night temperatures in the mountains and compresses to the size of a cantaloupe. The go-to bag for alpine lakes and shoulder-season backpacking."
+        },
+        {
+          "brand": "Fernwood",
+          "_line": "Cloudrest",
+          "attributes": {
+            "tempRating": "35°F / 2°C",
+            "fill": "Synthetic insulation"
+          },
+          "handlingFlags": [
+            "Water-resistant"
+          ],
+          "_basePrice": 140,
+          "_story": "Stays warm even when damp, so it shrugs off condensation in humid forests and drizzly coastal camps. Zips open into a quilt on summer nights."
+        },
+        {
+          "brand": "Northwind",
+          "_line": "Polar Vault",
+          "attributes": {
+            "tempRating": "-20°F / -29°C",
+            "fill": "800-fill hydrophobic down"
+          },
+          "handlingFlags": [
+            "Insulated",
+            "Waterproof"
+          ],
+          "_basePrice": 690,
+          "_story": "Expedition cocoon for frozen nights on glaciers and polar trips: draft collar, hood cinch and a shell that blocks frost and spindrift."
+        }
+      ],
+      "titleTemplate": "{brand} {_line} {attributes.tempRating} Sleeping Bag"
+    },
+    "jackets": {
+      "nameTemplate": "{brand} {_line} {attributes.style} — size {attributes.size}",
+      "descriptionTemplate": "{_story} {_line} {attributes.style}, {attributes.insulation}. Made by {manufacturer}.",
+      "defaults": {
+        "brandGenericDesignation": "Core"
+      },
+      "poolOrder": [
+        "size",
+        "maker"
+      ],
+      "pools": {
+        "size": {
+          "field": "attributes.size",
+          "values": [
+            "S",
+            "M",
+            "L",
+            "XL"
+          ]
+        },
+        "maker": "makers"
+      },
+      "families": [
+        {
+          "brand": "Northwind",
+          "_line": "Squall",
+          "attributes": {
+            "style": "Rain shell",
+            "insulation": "Uninsulated 3-layer membrane"
+          },
+          "handlingFlags": [
+            "Waterproof",
+            "Packable"
+          ],
+          "_basePrice": 260,
+          "_story": "Seam-taped hardshell that blocks sideways rain and wind on exposed ridgelines, with pit zips to dump heat on the climb."
+        },
+        {
+          "brand": "Talus Outfitters",
+          "_line": "Thermal",
+          "attributes": {
+            "style": "Down puffy",
+            "insulation": "800-fill down"
+          },
+          "handlingFlags": [
+            "Insulated",
+            "Packable"
+          ],
+          "_basePrice": 280,
+          "_story": "The cozy layer you pull on at camp when the sun drops: stuffs into its own pocket and doubles as a pillow."
+        },
+        {
+          "brand": "Northwind",
+          "_line": "Windfoil",
+          "attributes": {
+            "style": "Wind shirt",
+            "insulation": "None"
+          },
+          "handlingFlags": [
+            "Ultralight",
+            "Packable"
+          ],
+          "_basePrice": 110,
+          "_story": "Weighs about as much as an apple and cuts the chill on breezy summits and morning runs without overheating."
+        }
+      ],
+      "titleTemplate": "{brand} {_line} {attributes.style}"
+    },
+    "cooking": {
+      "nameTemplate": "{brand} {_line} {attributes.kind} — {attributes.bundle}",
+      "descriptionTemplate": "{_story} {_line} {attributes.kind}, {attributes.fuel}. Made by {manufacturer}.",
+      "defaults": {
+        "brandGenericDesignation": "Core"
+      },
+      "poolOrder": [
+        "bundle",
+        "maker"
+      ],
+      "pools": {
+        "bundle": {
+          "field": "attributes.bundle",
+          "values": [
+            "Stove only",
+            "Kit with 1 L pot"
+          ]
+        },
+        "maker": "makers"
+      },
+      "families": [
+        {
+          "brand": "Northwind",
+          "_line": "Blazelite",
+          "attributes": {
+            "kind": "Canister stove",
+            "fuel": "Isobutane canister"
+          },
+          "handlingFlags": [
+            "Ultralight"
+          ],
+          "_basePrice": 65,
+          "_story": "Boils a liter of water in three minutes for morning coffee and dehydrated dinners. Folds to fit inside a mug."
+        },
+        {
+          "brand": "Granite Hollow",
+          "_line": "Campfire Chef",
+          "attributes": {
+            "kind": "Two-burner stove",
+            "fuel": "Propane"
+          },
+          "handlingFlags": [
+            "Wind-resistant"
+          ],
+          "_basePrice": 150,
+          "_story": "Cook pancakes and bacon side by side for the whole crew at the campsite picnic table. Wind panels keep the flame steady."
+        },
+        {
+          "brand": "Bluebird Works",
+          "_line": "Ti-Mug",
+          "attributes": {
+            "kind": "Titanium pot",
+            "fuel": "Works with any stove or campfire"
+          },
+          "handlingFlags": [
+            "Ultralight"
+          ],
+          "_basePrice": 45,
+          "_story": "A featherweight titanium pot-and-mug that never rusts: boil water, brew tea and eat straight from it."
+        }
+      ],
+      "titleTemplate": "{brand} {_line} {attributes.kind}"
+    },
+    "water": {
+      "nameTemplate": "{brand} {_line} {attributes.method} — {attributes.capacity}",
+      "descriptionTemplate": "{_story} {_line} {attributes.method}, removes {attributes.removes}. Made by {manufacturer}.",
+      "defaults": {
+        "brandGenericDesignation": "Core"
+      },
+      "poolOrder": [
+        "capacity",
+        "maker"
+      ],
+      "pools": {
+        "capacity": {
+          "field": "attributes.capacity",
+          "values": [
+            "1 L",
+            "3 L"
+          ]
+        },
+        "maker": "makers"
+      },
+      "families": [
+        {
+          "brand": "Northwind",
+          "_line": "Clearflow",
+          "attributes": {
+            "method": "Squeeze filter",
+            "removes": "bacteria and protozoa"
+          },
+          "handlingFlags": [
+            "Ultralight"
+          ],
+          "_basePrice": 40,
+          "_story": "Drink straight from mountain streams and lakes: squeeze the pouch and get clean water in seconds, no waiting or aftertaste."
+        },
+        {
+          "brand": "Cedarline",
+          "_line": "Gravity Well",
+          "attributes": {
+            "method": "Gravity filter",
+            "removes": "bacteria, protozoa and sediment"
+          },
+          "handlingFlags": [],
+          "_basePrice": 110,
+          "_story": "Hang it from a branch and let gravity purify water for the whole group while you set up camp."
+        },
+        {
+          "brand": "Bluebird Works",
+          "_line": "PureBeam",
+          "attributes": {
+            "method": "UV purifier pen",
+            "removes": "viruses, bacteria and protozoa"
+          },
+          "handlingFlags": [
+            "Rechargeable"
+          ],
+          "_basePrice": 90,
+          "_story": "Stir for 90 seconds and ultraviolet light makes tap or river water safe to drink when traveling abroad."
+        }
+      ],
+      "titleTemplate": "{brand} {_line} {attributes.method}"
+    },
+    "lighting": {
+      "nameTemplate": "{brand} {_line} {attributes.output} Headlamp — {attributes.color}",
+      "descriptionTemplate": "{_story} {_line} headlamp, {attributes.output}, {attributes.power}. Made by {manufacturer}.",
+      "defaults": {
+        "brandGenericDesignation": "Core"
+      },
+      "poolOrder": [
+        "color",
+        "maker"
+      ],
+      "pools": {
+        "color": {
+          "field": "attributes.color",
+          "values": [
+            "Black",
+            "Orange"
+          ]
+        },
+        "maker": "makers"
+      },
+      "families": [
+        {
+          "brand": "Northwind",
+          "_line": "Nightjar",
+          "attributes": {
+            "output": "400 lumens",
+            "power": "USB-C rechargeable"
+          },
+          "handlingFlags": [
+            "Rechargeable",
+            "Waterproof"
+          ],
+          "_basePrice": 55,
+          "_story": "Lights up the trail for pre-dawn alpine starts and night hikes, with a red mode that keeps your night vision."
+        },
+        {
+          "brand": "Fernwood",
+          "_line": "Trailglow",
+          "attributes": {
+            "output": "200 lumens",
+            "power": "3× AAA batteries"
+          },
+          "handlingFlags": [
+            "Ultralight"
+          ],
+          "_basePrice": 25,
+          "_story": "Simple and dependable for reading in the tent and finding the outhouse after dark."
+        },
+        {
+          "brand": "Northwind",
+          "_line": "Summit Beacon",
+          "attributes": {
+            "output": "900 lumens",
+            "power": "Cold-weather battery pack"
+          },
+          "handlingFlags": [
+            "Rechargeable",
+            "Cold-rated"
+          ],
+          "_basePrice": 120,
+          "_story": "A floodlight beam for ski touring and search-and-rescue; the battery rides in your jacket on frigid ski tours."
+        }
+      ],
+      "titleTemplate": "{brand} {_line} {attributes.output} Headlamp"
     }
   }
 }

@@ -32,7 +32,7 @@
 - Optional: type *"what treats a headache"* to show the refusal. Masters' profile blocks clinical intent.
 
 **4. Exact SKU lookup (3:20–3:50)** — *Business need: reorders by item number must be deterministic.*
-- Keyword tab → `MP-100001`. "When the input matches the SKU pattern, the app skips relevance ranking and runs an indexed equality lookup. You get exactly one result or none. `MP-999999` returns nothing; it doesn't guess. Typing a SKU into *Describe it* also goes to exact lookup."
+- **Atlas Search** tab → `MP-100001`. "When the input matches the SKU pattern, the app skips relevance ranking and runs an indexed equality lookup. You get exactly one result or none. `MP-999999` returns nothing; it doesn't guess. Typing a SKU into *Describe it* also goes to exact lookup."
 
 **5. Licensed buyer context (3:50–4:40)** — *Business need: buyer-specific pricing and availability, safely gated.*
 - Switch persona to **Harbor Lane (pending verification)**. Still locked: "This account is registered but not verified, so it has no entitlement."
@@ -52,7 +52,7 @@
 
 **7. Under the hood (5:20–6:10)**
 - Click **Show document, indexes & query**. Tabs: *Product document* (core fields, `attributes`, `sources`, truncated `embedding` plus `embeddingMeta`), *Embedding input text*, *Atlas Search index* (string + autocomplete + token mappings, synonyms), *Vector Search index* (vector + filter fields), *Schema validator* (`oneOf` per category), and *Last query* (the exact `$search` / `$vectorSearch` pipeline).
-- "Every one of these definitions is generated from the retailer profile. The same app runs `PROFILE=northwind-outdoor` for an outdoor retailer."
+- "Every one of these definitions is generated from the retailer profile. The same app runs `PROFILE=northwind-outdoor` for an outdoor retailer." For a Voyage AI–focused version of the demo on that profile, see `docs/DEMO_SCRIPT_NORTHWIND_VOYAGE.md`.
 
 **8. Close: demo vs production (6:10–6:40)**
 - "What's real here: the data model, the index and query patterns, and the server-side shaping. What still needs a customer-specific design: syncing from ERP, PIM, and pricing (for example, change streams or CDC into projections); identity and license verification; pricing and inventory rules; embedding refresh and model choice; ordering and EDI; operational SLOs, security reviews, and relevance tuning with real queries."

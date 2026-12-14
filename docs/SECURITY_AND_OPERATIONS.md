@@ -23,8 +23,17 @@ atlas customDbRoles create catalogAccountRead --privilege "FIND@$DB.products,FIN
 # Existing roles: atlas customDbRoles update <role> --append --privilege "FIND@$DB.product_families"
 atlas dbusers create -u catalog_public_app  -p "$(openssl rand -hex 18)" --role catalogPublicRead@admin  --scope DemoCluster
 atlas dbusers create -u catalog_account_app -p "$(openssl rand -hex 18)" --role catalogAccountRead@admin --scope DemoCluster
-atlas dbusers create -u catalog_writer      -p "$(openssl rand -hex 18)" --role "readWrite@$DB,dbAdmin@$DB" --scope DemoCluster
 ```
+
+**Adding a second profile's database** (e.g. `PROFILE=northwind-outdoor` → `catalog_demo_northwind_outdoor`). Each profile has its own database, so existing users get `Unauthorized` on it until you extend their roles:
+```bash
+DB2=catalog_demo_northwind_outdoor
+atlas customDbRoles update catalogPublicRead  --append --privilege "FIND@$DB2.products,FIND@$DB2.product_families,FIND@$DB2.catalog_meta"
+atlas customDbRoles update catalogAccountRead --append --privilege "FIND@$DB2.products,FIND@$DB2.product_families,FIND@$DB2.offers,FIND@$DB2.account_lists,FIND@$DB2.catalog_meta"
+# --role replaces the user's roles, so list both databases:
+atlas dbusers update catalog_writer --role "readWrite@$DB,dbAdmin@$DB,readWrite@$DB2,dbAdmin@$DB2"
+```
+With a single `MONGODB_URI` user, give that user `readWrite` + `dbAdmin` on `$DB2`. Then run `PROFILE=northwind-outdoor uv run scripts/seed.py` and `create_indexes.py`.
 
 **Production notes:**
 - **One role pair per retailer database.** Custom roles name specific collections.

@@ -101,5 +101,6 @@ sequenceDiagram
 Notes:
 - Hybrid search uses one `$rankFusion` round trip on MongoDB 8.0+; otherwise `$search` and `$vectorSearch` run separately and are fused with RRF in `fusion.py`.
 - With Automated Embedding, Atlas embeds both documents and query text; with `EMBEDDING_MODE=app` the app calls Voyage instead.
-- Reranking is on by default for *Describe it* and *Ask*, off for Smart search (`RERANK_SMART`).
+- Reranking is on by default for *Describe it* and *Ask*, off for Smart search (`RERANK_SMART`). The presenter-only *Voyage AI* tab (`GET /api/voyage`) runs one `$vectorSearch` (3× candidates) and returns both the first-stage and the reranked order, plus the active embedding model, vector index type (`vector` / `autoEmbed`) and rerank model.
+- Fuzzy matching (`FUZZY` in `pipelines.py`: `maxEdits 1`, `prefixLength 1`) applies to the lexical `text` clause on `name`/`description` and to autocomplete; identifier lookups are always exact.
 - For the migration view (SAP → Cosmos DB → Elasticsearch today vs. one Atlas catalog), see `docs/SAP_AND_RAG.md` §1.

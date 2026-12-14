@@ -8,8 +8,8 @@
     "disclaimer": "Fictional retailer and synthetic data used only to prove the demo is profile-driven."
   },
   "catalog": {
-    "targetScale": 140,
-    "defaultSeedCount": 120,
+    "targetScale": 360,
+    "defaultSeedCount": 320,
     "currency": "USD",
     "skuPrefix": "NW",
     "skuPattern": "^NW-\\d{6}$",
@@ -150,6 +150,155 @@
       "documents": [
         "Fit guide"
       ]
+    },
+    {
+      "id": "sleeping-bags",
+      "label": "Sleeping bags",
+      "weight": 1,
+      "description": "Down and synthetic sleeping bags.",
+      "attributes": [
+        {
+          "key": "tempRating",
+          "label": "Temperature rating",
+          "facet": true,
+          "required": true,
+          "search": 2
+        },
+        {
+          "key": "fill",
+          "label": "Fill",
+          "facet": true,
+          "search": 2
+        },
+        {
+          "key": "length",
+          "label": "Length",
+          "facet": true
+        }
+      ],
+      "icon": "bag",
+      "documents": [
+        "Temperature guide"
+      ]
+    },
+    {
+      "id": "jackets",
+      "label": "Jackets",
+      "weight": 1,
+      "description": "Rain shells, puffies and wind layers.",
+      "attributes": [
+        {
+          "key": "style",
+          "label": "Style",
+          "facet": true,
+          "required": true,
+          "search": 2
+        },
+        {
+          "key": "insulation",
+          "label": "Insulation",
+          "facet": true,
+          "search": 1
+        },
+        {
+          "key": "size",
+          "label": "Size",
+          "facet": true
+        }
+      ],
+      "icon": "jacket",
+      "documents": [
+        "Size guide"
+      ]
+    },
+    {
+      "id": "cooking",
+      "label": "Stoves & cookware",
+      "weight": 1,
+      "description": "Backpacking stoves, camp stoves and pots.",
+      "attributes": [
+        {
+          "key": "kind",
+          "label": "Type",
+          "facet": true,
+          "required": true,
+          "search": 2
+        },
+        {
+          "key": "fuel",
+          "label": "Fuel",
+          "facet": true,
+          "search": 1
+        },
+        {
+          "key": "bundle",
+          "label": "Bundle",
+          "facet": true
+        }
+      ],
+      "icon": "stove",
+      "documents": [
+        "Safety instructions"
+      ]
+    },
+    {
+      "id": "water",
+      "label": "Water treatment",
+      "weight": 1,
+      "description": "Filters and purifiers.",
+      "attributes": [
+        {
+          "key": "method",
+          "label": "Method",
+          "facet": true,
+          "required": true,
+          "search": 2
+        },
+        {
+          "key": "removes",
+          "label": "Removes",
+          "search": 1
+        },
+        {
+          "key": "capacity",
+          "label": "Capacity",
+          "facet": true
+        }
+      ],
+      "icon": "drop",
+      "documents": [
+        "Maintenance guide"
+      ]
+    },
+    {
+      "id": "lighting",
+      "label": "Headlamps",
+      "weight": 1,
+      "description": "Headlamps for camp, trail and night travel.",
+      "attributes": [
+        {
+          "key": "output",
+          "label": "Brightness",
+          "facet": true,
+          "required": true,
+          "search": 1
+        },
+        {
+          "key": "power",
+          "label": "Power",
+          "facet": true,
+          "search": 1
+        },
+        {
+          "key": "color",
+          "label": "Color",
+          "facet": true
+        }
+      ],
+      "icon": "lamp",
+      "documents": [
+        "User manual"
+      ]
     }
   ],
   "identifierFields": [
@@ -166,6 +315,31 @@
       "ultralight",
       "ul",
       "lightweight"
+    ],
+    [
+      "headlamp",
+      "head torch",
+      "headlight"
+    ],
+    [
+      "stove",
+      "burner",
+      "cooker"
+    ],
+    [
+      "purifier",
+      "water filter",
+      "water treatment"
+    ],
+    [
+      "puffy",
+      "down jacket",
+      "insulated jacket"
+    ],
+    [
+      "rain jacket",
+      "rain shell",
+      "hardshell"
     ]
   ],
   "semanticHints": [
@@ -216,6 +390,72 @@
         "tent",
         "sleep outside",
         "camp"
+      ]
+    },
+    {
+      "concept": "warmth",
+      "terms": [
+        "warm",
+        "warmth",
+        "freezing",
+        "frozen",
+        "frosty",
+        "insulated",
+        "cozy",
+        "toasty",
+        "sleeping bag",
+        "sub-zero"
+      ]
+    },
+    {
+      "concept": "night",
+      "terms": [
+        "dark",
+        "night",
+        "after dark",
+        "pre-dawn",
+        "before sunrise",
+        "headlamp",
+        "lumens",
+        "light up"
+      ]
+    },
+    {
+      "concept": "cooking",
+      "terms": [
+        "cook",
+        "boil",
+        "coffee",
+        "tea",
+        "meal",
+        "dinner",
+        "breakfast",
+        "stove",
+        "pot"
+      ]
+    },
+    {
+      "concept": "drinking",
+      "terms": [
+        "drink",
+        "drinking water",
+        "clean water",
+        "stream",
+        "river",
+        "filter",
+        "purify",
+        "safe to drink"
+      ]
+    },
+    {
+      "concept": "layer",
+      "terms": [
+        "jacket",
+        "layer",
+        "shell",
+        "puffy",
+        "wind",
+        "chill"
       ]
     }
   ],
@@ -331,7 +571,11 @@
     "keyword": [
       "tent",
       "waterproof boots",
-      "daypack"
+      "daypack",
+      "headlamp",
+      "titanium pot",
+      "hedlamp",
+      "sleping bag"
     ],
     "sku": [
       "NW-100001"
@@ -353,6 +597,30 @@
           "anyFlag": [
             "Ultralight"
           ]
+        }
+      },
+      {
+        "query": "stay warm on a freezing night in the mountains",
+        "expect": {
+          "category": "sleeping-bags"
+        }
+      },
+      {
+        "query": "make my morning coffee at camp",
+        "expect": {
+          "category": "cooking"
+        }
+      },
+      {
+        "query": "safe drinking water from a stream",
+        "expect": {
+          "category": "water"
+        }
+      },
+      {
+        "query": "see the trail before sunrise",
+        "expect": {
+          "category": "lighting"
         }
       }
     ]
@@ -381,7 +649,9 @@
     ],
     "exampleQuestions": [
       "Which boots will keep my feet dry on wet trails?",
-      "What is your lightest tent for one person?"
+      "What is your lightest tent for one person?",
+      "How can I get clean drinking water on the trail?",
+      "What should I bring to stay warm at camp in winter?"
     ],
     "hybridWeights": {
       "vector": 0.6,
