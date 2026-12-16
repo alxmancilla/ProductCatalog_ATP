@@ -5,7 +5,7 @@
 > 2. **Ask about it**: grounded answers with SKU citations (RAG with Claude).
 > 3. **Get it**: **available to promise**: pickup today, delivery dates with cut-offs, store pickup capacity, and no overselling.
 >
-> Short on time (≈6 min)? Do beats 1, 2, 3, 4 and 7, and skip 5, 6 and 8.
+> Short on time (≈6 min)? Do beats 1, 2, 3, 4 and 7, and skip 5, 5b, 6 and 8.
 
 ## How to use this script
 
@@ -121,6 +121,18 @@ words (1) → words fail on intent (2) → meaning (3) → meaning blurs details
   - → *Tech:* the cutover is a `catalog_meta.activeIndexes` pointer, including `vectorMode`; running apps follow it without a restart.
 - **Takeaway:** "Same results, one less pipeline to own, and faster."
 - After the show: `PROFILE=northwind-outdoor MONGODB_URI_WRITER= uv run scripts/demo_autoembed.py --back`.
+
+### 5b. Optional: insert a product live (≈2 min, Atlas with `autoEmbed`)
+
+- **Problem:** "How much work is it to make a *new* product findable by meaning?"
+- **Show:** follow `docs/live-insert/README.md`.
+  1. Smart search `NW-100321`: nothing.
+  2. Paste step 1 of `docs/live-insert/queries.mongosh.js` (a solar lantern plus its stock).
+  3. Run `build_families.py`.
+  4. After ~10 s: `NW-100321`, `solar lantrn` on the Atlas Search tab, and *"something to light up my campsite at night and recharge my mobile"* on Describe it all find it.
+- **Explain:** "We wrote one document, with no vector in it. The `autoEmbed` index sent its text to Voyage AI on insert; the search index updated itself. None of the words in that description are in the product's text."
+- **Takeaway:** "No application change and no embedding pipeline: one write and it's searchable by words and by meaning."
+- Clean up afterwards (commands in that README). Run this beat while the `autoEmbed` index is active, i.e. after beat 5 and *before* its `--back` rollback; with an app-embedded index the new product has no vector and only keyword and SKU search find it.
 
 ## 6. Ask: grounded answers (≈1 min)
 

@@ -34,12 +34,12 @@ flowchart LR
         RAG["rag.py<br/>grounded answers"]
     end
 
-    subgraph EXT["Voyage AI (optional)"]
-        RR["Reranker"]
-        LLM["LLM (not configured → template answer)"]
+    subgraph EXT["External AI services"]
+        RR["Voyage AI reranker<br/>rerank-3"]
+        LLM["LLM via AI gateway<br/>Claude or OpenAI · template answer if not configured"]
     end
 
-    UI["Browser UI<br/>public/ · persona switch · Presenter mode"]
+    UI["Browser UI<br/>public/ · persona switch · Presenter mode · Explain"]
     PROF["profiles/&lt;retailer&gt;/profile.json<br/>categories · facets · roles · synonyms"]
 
     SAP --> SYNC
@@ -103,4 +103,6 @@ Notes:
 - With Automated Embedding, Atlas embeds both documents and query text; with `EMBEDDING_MODE=app` the app calls Voyage instead.
 - Reranking is on by default for *Describe it* and *Ask*, off for Smart search (`RERANK_SMART`). The presenter-only *Voyage AI* tab (`GET /api/voyage`) runs one `$vectorSearch` (3× candidates) and returns both the first-stage and the reranked order, plus the active embedding model, vector index type (`vector` / `autoEmbed`) and rerank model.
 - Fuzzy matching (`FUZZY` in `pipelines.py`: `maxEdits 1`, `prefixLength 1`) applies to the lexical `text` clause on `name`/`description` and to autocomplete; identifier lookups are always exact.
+- Keyword search and browse read the derived `product_families` collection; vector search, hybrid retrieval, autocomplete and identifier lookups read `products`. A product written outside `seed.py` / `sap_sync.py` (e.g. the live insert in `docs/live-insert/`) is found by meaning and SKU straight away, and by keyword search after `scripts/build_families.py`.
+- The Explain layer (`public/learn.js`) adds no API calls: lesson cards come from the profile (`discoveryExamples`, `rag.exampleQuestions`), and the "What just happened" steps are derived in the browser from each response's `strategy`, `debug`, `access` and timings.
 - For the migration view (SAP → Cosmos DB → Elasticsearch today vs. one Atlas catalog), see `docs/SAP_AND_RAG.md` §1.

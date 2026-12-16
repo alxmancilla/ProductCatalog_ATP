@@ -39,7 +39,7 @@ Keep Presenter mode off for steps 1–5.
 3. `4100001` → the SAP number without leading zeros opens the exact item.
 4. Ask *"Do you carry atorvastatin in bulk bottles, and in what counts?"* → answer with SKU citations.
 5. Public visitor → **Riverbend**: prices and availability appear, plus the reorder list and "In stock in other options".
-6. Turn Presenter mode **on** and open *Under the hood* on one product: the document, the index definitions and the exact query that ran.
+6. Turn Presenter mode **on** and open *Under the hood* on one product: the document, the index definitions and the exact query that ran. With **Explain** on, rerun step 2 and point at **What just happened**: the route, the searches that ran, how they were merged, and what this buyer may see.
 
 ## Slide 4 — Why it works (1:30)
 
@@ -80,6 +80,6 @@ Measured on Atlas with 700 synthetic SKUs, Nov 2026:
 ## Before presenting
 
 - Run in Atlas mode with Voyage so the badges are green (`DATA_MODE=atlas uv run python -m catalog_demo.server`). If any badge is amber, say the results are simulated.
-- The Ask step uses a template fallback, not a real language model. Say so, or skip it if time is short.
+- The Ask step needs an LLM configured (`LLM_GATEWAY_URL`, `AI_GATEWAY_API_KEY`, `LLM_PROVIDER`, `LLM_MODEL`; see `.env.example`). Without one, it uses a template answer and the badge is amber: say so, or skip it if time is short.
 - Confirm the prospect's preferred company name for the title slide.
 - Full 6-minute demo beats: [`DEMO_SCRIPT.md`](DEMO_SCRIPT.md).

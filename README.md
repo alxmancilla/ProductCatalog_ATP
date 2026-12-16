@@ -65,6 +65,8 @@ Untick it to present on a clean screen. The demo scripts (`docs/DEMO_SCRIPT*.md`
 
 **Live auto-embedding beat:** `PROFILE=<id> uv run scripts/demo_autoembed.py` walks through (1) the current indexes and pointer, (2) the `autoEmbed` index definition, (3) creating it next to the live index, waiting until READY and cutting over. The running app follows the pointer, so refreshing the Voyage AI tab shows `autoEmbed` without a restart. `--yes` skips the pauses; `--back` rolls back to the previous (app-embedded) index. Start from an app-embedded index (`EMBEDDING_MODE=app uv run scripts/create_indexes.py`) so there is something to switch from.
 
+**Live insert beat (Northwind, `docs/live-insert/`):** insert one new product (`NW-100321`, a solar lantern) during the session with mongosh or Compass, then find it by SKU, by keywords with a typo (`solar lantrn`) and by meaning (*"something to light up my campsite at night and recharge my mobile"*, none of whose words are in the product text). With an `autoEmbed` index there is no vector in the document and no embedding code: Atlas embeds it on insert, and it was searchable within ~10 s on Atlas. Run `scripts/build_families.py` after the insert so keyword search and browse, which read `product_families`, include it. The README in that folder has the run of show, expected results and cleanup.
+
 ## Available to promise (ATP) — Northwind
 
 "In stock" is not a promise. ATP is what can safely be committed to a new order, per SKU and location:
@@ -223,7 +225,12 @@ catalog_demo/
   rag.py             grounded answers with verified citations
   sync/source_sync.py  SAP delta planning
   server.py          FastAPI app
+public/
+  index.html styles.css   storefront shell, no build step
+  app.js             search tabs, family page, buy box / ATP simulation, Under the hood
+  learn.js           Explain mode: lesson cards, "What just happened" steps, glossary, ATP notes
 scripts/  tests/
+docs/live-insert/    product + mongosh queries for the live insert beat
 ```
 
 ## Deliverables in this repo
@@ -235,10 +242,11 @@ scripts/  tests/
 | `catalog_demo/` | profile loader, generator, validator, embeddings, pipelines, Atlas & mock engines, access rules, FastAPI server |
 | `scripts/` | `seed.py` (`--count`, `--dry-run`), `create_indexes.py`, `build_families.py`, `backfill_embedding_text.py`, `print_indexes.py`, `eval_semantic.py`, `sap_sync.py`, `atlas_smoke.py`, `demo_autoembed.py` (presenter walk-through: create an `autoEmbed` index live) |
 | `tests/` | 134 pytest checks |
-| `public/` | Demo UI (accessible labels, ARIA combobox autocomplete, loading/empty/error states) |
+| `public/` | Demo UI (accessible labels, ARIA combobox autocomplete, loading/empty/error states) with a presenter-only **Explain** teaching layer (`learn.js`) |
 | `atlas/masters-pharma/` | Generated index, validator, and synonym definitions (1024-dim Voyage and 512-dim local vector indexes; regenerate with `print_indexes.py`) |
-| `docs/DEMO_SCRIPT.md` | 6-minute presenter script (Masters) |
-| `docs/DEMO_SCRIPT_NORTHWIND_VOYAGE.md` | Presenter script for Northwind (≈12 min, 6-min short path): Atlas Search vs Vector Search, Voyage AI embeddings + reranker, live `autoEmbed` index, RAG with Claude, available to promise (delivery dates, cut-offs, pickup capacity, no overselling) |
+| `docs/DEMO_SCRIPT.md` | 6-minute presenter script (Masters), each beat as Problem → Show → Explain → Takeaway |
+| `docs/DEMO_SCRIPT_NORTHWIND_VOYAGE.md` | Presenter script for Northwind (≈12 min, 6-min short path), same beat structure plus an audience FAQ: Atlas Search vs Vector Search, Voyage AI embeddings + reranker, live `autoEmbed` index, live insert, RAG with Claude or OpenAI, available to promise (delivery dates, cut-offs, pickup capacity, no overselling) |
+| `docs/live-insert/` | A product to insert live (Extended JSON for Compass, mongosh script with stock) and the queries that find it by SKU, words and meaning |
 | `docs/PRESENTATION_15MIN.md`, `docs/presentation_15min.html` | 15-minute prospect presentation (Masters) and its self-contained HTML slide deck |
 | `docs/PROFILE_GUIDE.md` | How to reuse for another retailer |
 | `docs/SECURITY_AND_OPERATIONS.md` | Least-privilege DB users (database-enforced price boundary), blue/green search-index deployment, verified identity (`AUTH_MODE=oidc`) and the price-access audit log |
@@ -247,6 +255,8 @@ scripts/  tests/
 | `catalog_demo/rag.py` | Optional RAG: hybrid retrieval (RRF), grounded prompt, citation verification |
 
 ## Test results
+
+**Dec 16 2026:** `uv run pytest` → **134/134 pass** (about 13 s, mock mode). The Explain layer (`public/learn.js`) is front-end only and has no pytest checks; it was checked by rendering its step explanations against real API responses from both profiles (mock mode) and in a headless browser (Northwind). The live insert beat (`docs/live-insert/`) was rehearsed on Atlas (`autoEmbed` index, `voyage-4-large`): the new product was found by SKU at once, and within ~10 s by `$search` (`solar lantrn`, #1) and `$vectorSearch` (#1, similarity 0.82 vs 0.77 for the next product), in the app's Describe it and Ask tabs, and after `build_families.py` in keyword search.
 
 **Python (Nov 17 2026):** `uv run pytest` → **105/105 pass** (about 5 s, mock mode). When it was ported from an earlier Node.js version (since removed), it was checked to match it:
 - Same profile and seed produce the same products, offers and reorder lists (3,000 products, 6,000 offers), and the simulated embeddings are bit-for-bit identical.
@@ -367,14 +377,16 @@ No collection scans; every document examined is returned. Reservations are singl
 - **Still open (your call):** running the app in the cluster's region; a dedicated cluster with Search Nodes; re-measuring at 15,000 SKUs.
 
 ### Limitations — read before presenting
-- Atlas mode has been validated end to end on one cluster (see above). RAG generation with a real LLM has **not** been validated.
+- Atlas mode has been validated end to end on one cluster (see above). RAG generation with a real LLM (OpenAI `gpt-6.1-terra` via the AI gateway) has been exercised on Northwind, and its answers cited only retrieved SKUs, but it has **not** been systematically evaluated.
+- If the LLM call fails, `/api/ask` (and a question in Smart search) returns an error; there is no fallback to the template answer. The reranker, by contrast, falls back to first-stage order.
 - The simulated embedder depends partly on profile `semanticHints`. Without them, Masters scores drop to hit@1 6/7 and P@5 0.80. Its results show that the retrieval *pipeline* works; they do not measure semantic quality. Real-model quality must be measured with Voyage on Atlas.
-- The mock lexical scorer approximates BM25, phrase, prefix, and synonyms. Atlas scores and orderings will differ. Fuzzy matching is only in Atlas mode.
+- The mock lexical scorer approximates BM25, phrase, prefix, synonyms and 1-edit fuzzy matching. Atlas scores and orderings will differ.
 - Facet counts use standard (non drill-sideways) faceting: once you select a value, other values of that same facet disappear.
 - The evaluation set is small and synthetic. A 700- or 15,000-SKU synthetic seed **does not prove production performance or relevance**.
 - Persona switching (`AUTH_MODE=demo`, the default) is a demo header, **not authentication**. `AUTH_MODE=oidc` verifies bearer tokens, but it has only been tested with locally signed test tokens, not a real identity provider, and the UI has no sign-in flow. The claim names (`account_id`, `license_status`) are placeholders.
 - **To verify on first Atlas run:** that `$rankFusion` returns `scoreDetails.details[].inputPipelineName/rank` as used for the "retrieved via" labels (the results don't depend on it); that `binData` vectors index correctly with your driver version (PyMongo ≥ 4.10); and that `$search` `sort` (browse mode, no query) is accepted together with the `facet` collector on your cluster version. If it isn't, drop `sort` for browse or sort with `$sort` inside the `docs` branch.
-- SAP integration is simulated: the `ZZ_*` field names are assumptions, and no SAP connection exists. RAG generation was only exercised with the template fallback and a stub LLM. No real LLM has been evaluated.
+- SAP integration is simulated: the `ZZ_*` field names are assumptions, and no SAP connection exists.
+- After a fresh `seed.py`, run `create_indexes.py`: seeding doesn't create or activate the search indexes, and without an active pointer, browse can fail with `No document returned from $SetVariableFromSubPipeline`.
 
 ## Production considerations — decisions to validate with the retailer
 
@@ -382,7 +394,7 @@ No collection scans; every document examined is returned. Reservations are singl
 2. **Identity and entitlement:** how license verification (state and DEA status, where relevant) maps to roles. Token verification, claim → role mapping and an audit line per price access are implemented (`AUTH_MODE=oidc`); still to decide: the identity provider, the real claim names, the browser sign-in flow, where audit lines are stored, and whether to add separate API scopes or field-level encryption.
 3. **Pricing and inventory rules:** contract tiers, GPO pricing, price effective dates, allocation, the meaning of each quantity band, and whether "availability" may be shown before checkout. The demo's prices are random synthetic values.
 4. **Regulated attributes:** the authoritative sources for NDC, schedules, storage, and hazardous classifications. Exact identifiers and these attributes must never be inferred from vectors. Keep the clinical-intent guardrail and get compliance review of all copy.
-5. **Embeddings:** model choice and dimensions, cost, refresh on content change, re-embedding on model upgrades, multilingual needs, and whether Atlas automated embeddings (currently Preview) become an option once GA.
+5. **Embeddings:** model choice and dimensions, cost, refresh on content change, re-embedding on model upgrades, multilingual needs, and app-side embedding vs Atlas Automated Embedding (GA, supported here with `EMBEDDING_MODE=atlas`).
 6. **Relevance:** tune synonyms and boosts with real search logs. Consider hybrid fusion (`$rankFusion`) if the cluster version supports it. Add an offline evaluation set and A/B tests.
 7. **Scale and operations:** dedicated Search Nodes, index sizing for the full catalog with vectors (quantization), `numCandidates` tuning, query latency SLOs, backup, alerting, and environment separation.
 8. **Out of scope here:** checkout, order placement, EDI (850/855/856/810), returns, and clinical decision support.
