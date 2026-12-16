@@ -1,9 +1,12 @@
+import { lessonHtml, explainHtml, glossaryHtml, term, atpFormula, ATP_LESSONS, HOOD_NOTES } from './learn.js';
+
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const state = {
   profile: null, status: null, persona: 'public', mode: 'smart', presenter: false, rerank: {},
   q: '', category: '', filters: {}, page: 1, last: null, lastSku: null, lastFamily: null, categories: [],
+  explain: localStorage.getItem('explain') !== 'off', lessonClosed: new Set(), explainOpen: true,
 };
 
 async function api(path, params = {}) {
@@ -97,6 +100,17 @@ async function boot() {
     });
   }
   $('#presenterToggle').addEventListener('change', (e) => setPresenter(e.target.checked));
+  $('#explainToggle').checked = state.explain;
+  $('#explainToggle').addEventListener('change', (e) => {
+    state.explain = e.target.checked;
+    localStorage.setItem('explain', state.explain ? 'on' : 'off');
+    renderLesson();
+    if (state.last) renderResults(state.last);
+  });
+  $('#glossaryBtn').addEventListener('click', () => openGlossary());
+  // Clicking a dotted-underlined term opens its glossary entry (hover shows it as a tooltip).
+  document.addEventListener('click', (e) => { const t = e.target.closest('[data-term]'); if (t) openGlossary(t.dataset.term); });
+  document.addEventListener('keydown', (e) => { const t = e.target.closest?.('[data-term]'); if (t && e.key === 'Enter') openGlossary(t.dataset.term); });
   state.rerank = { ...(state.status?.reranker?.defaults || {}) };
   $('#rerankModel').textContent = state.status?.reranker ? `(${state.status.reranker.id.replace(/^voyage:/, '')})` : '';
   $('#rerankToggle').addEventListener('change', (e) => { state.rerank[state.mode] = e.target.checked; if (state.q && RERANK_MODES.includes(state.mode)) run(); });
@@ -135,7 +149,10 @@ function setPresenter(on) {
   $('#vectorBadge').hidden = !on;
   $('#ragBadge').hidden = !on || !state.profile.rag?.enabled;
   $('#hoodBtn').hidden = !on;
+  $('#explainSwitch').hidden = !on;
+  $('#glossaryBtn').hidden = !on;
   updateRerankSwitch();
+  renderLesson();
   if (!on && state.mode !== 'smart') setMode('smart');
   else if (state.last) renderResults(state.last);
 }
@@ -162,7 +179,37 @@ function setMode(mode, rerun = true) {
   }[mode];
   $('#examples').innerHTML = `<span class="muted">Try:</span> ` + chips.map((c) => `<button type="button" class="chip" data-q="${esc(c)}">${esc(c)}</button>`).join('');
   $('#examples').querySelectorAll('.chip').forEach((b) => b.addEventListener('click', () => { $('#q').value = b.dataset.q; state.q = b.dataset.q; state.page = 1; run(); }));
+  renderLesson();
   if (rerun) { state.q = $('#q').value.trim(); run(); }
+}
+
+/* ------------------------------ didactic layer ------------------------------ */
+const explaining = () => state.presenter && state.explain;
+
+function renderLesson() {
+  const box = $('#lesson');
+  if (!explaining()) { box.innerHTML = ''; return; }
+  box.innerHTML = lessonHtml(state.mode, state.profile, !state.lessonClosed.has(state.mode));
+  const d = box.querySelector('details');
+  d?.addEventListener('toggle', () => { d.open ? state.lessonClosed.delete(state.mode) : state.lessonClosed.add(state.mode); });
+  box.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => { $('#q').value = b.dataset.q; state.q = b.dataset.q; state.page = 1; run(); }));
+}
+
+function renderExplain(r) {
+  const box = $('#explain');
+  if (!explaining() || (!r.query && !state.q && r.kind !== 'keyword')) { box.innerHTML = ''; return; }
+  box.innerHTML = explainHtml(r, state.mode, state.profile, state.explainOpen);
+  const d = box.querySelector('details');
+  d?.addEventListener('toggle', () => { state.explainOpen = d.open; });
+  box.querySelector('[data-hood]')?.addEventListener('click', () => openHood(undefined, 'Last query'));
+}
+
+function openGlossary(key) {
+  $('#glossaryBody').innerHTML = glossaryHtml();
+  const dlg = $('#glossary');
+  if (!dlg.open) dlg.showModal();
+  const el = key && document.getElementById(`g-${key}`);
+  if (el) { el.classList.add('hl'); el.scrollIntoView({ block: 'center' }); }
 }
 
 async function loadCategories() {
@@ -186,7 +233,7 @@ async function run() {
   const id = ++runId;
   $('#results').setAttribute('aria-busy', 'true');
   $('#results').innerHTML = Array.from({ length: 6 }, () => '<div class="card skeleton" aria-hidden="true"></div>').join('');
-  for (const s of ['#notice', '#pager', '#suggestions']) $(s).innerHTML = '';
+  for (const s of ['#notice', '#pager', '#suggestions', '#explain']) $(s).innerHTML = '';
   $('#answer').innerHTML = state.q && (state.mode === 'ask' || (state.mode === 'smart' && /\?\s*$/.test(state.q))) ? '<div class="answer"><p class="muted">Finding catalog content and preparing an answer…</p></div>' : '';
   try {
     const params = { q: state.q, category: state.category, page: state.page, ...filterParams() };
@@ -300,13 +347,14 @@ function renderResults(r) {
     : `${(r.total ?? 0).toLocaleString()}${r.totalIsLowerBound ? '+' : ''} ${r.kind === 'identifier' ? 'SKU' : 'products'}`;
   const plan = r.debug?.plan || r.debug?.retrieval?.plan;
   const tech = state.presenter
-    ? `${r.strategy ? `<span class="pill tech">${esc(r.strategy.label)}</span>` : ''}${plan ? `<span class="pill tech" title="${esc(plan.reason)}">Vector: ${plan.exact ? 'exact (ENN)' : `ANN · ${plan.candidateFactor}×`}</span>` : ''}${r.ms !== undefined ? `<span class="pill tech">${r.ms} ms</span>` : ''}`
+    ? `${r.strategy ? `<span class="pill tech">${esc(r.strategy.label)}</span>` : ''}${plan ? `<span class="pill tech" title="${esc(plan.reason)}">Vector: ${plan.exact ? term('enn', 'exact (ENN)') : `${term('ann', 'ANN')} · ${plan.candidateFactor}×`}</span>` : ''}${r.ms !== undefined ? `<span class="pill tech">${r.ms} ms</span>` : ''}`
     : '';
   $('#resultHeader').innerHTML = `<h2>${headerText(r)}</h2><p class="muted">${count} ${activeFilterChips()} ${pickupChip()} ${tech}</p>`;
   bindRemovableChips($('#resultHeader'));
   $('#pickupChip')?.addEventListener('click', () => { state.filters[PICKUP_PATH] = [homeStoreName()]; state.page = 1; run(); });
   renderSuggestions(r);
   if (r.note) $('#notice').innerHTML = `<div class="notice ${r.blocked ? 'warn' : r.kind === 'identifier' ? 'info' : ['semantic', 'rag', 'hybrid'].includes(r.kind) ? 'caution' : ''}">${esc(r.note)}</div>`;
+  renderExplain(r);
   $('#answer').innerHTML = r.kind === 'rag' && r.answer ? renderAnswer(r) : '';
   $('#answer').querySelectorAll('[data-cite]').forEach((b) => b.addEventListener('click', () => openBySku(b.dataset.cite)));
   if (!r.items?.length) {
@@ -353,7 +401,8 @@ function renderVoyage(r) {
         <div class="muted tiny">${esc(x.sku)} · similarity ${x.similarity.toFixed(3)}${reranked && x.rerankScore != null ? ` · rerank ${x.rerankScore.toFixed(3)}` : ''}${reranked ? ` · was #${x.vectorRank}` : ''}</div></li>`;
     }).join('')}</ol>` : '<p class="muted small">—</p>'}</section>`;
   $('#notice').innerHTML = r.note ? `<div class="notice ${r.blocked ? 'warn' : 'caution'}">${esc(r.note)}</div>` : '';
-  $('#results').innerHTML = r.query && !r.blocked ? `<div class="vcompare">${list(`Embedding similarity <small class="muted">($vectorSearch · ${esc(e.model)})</small>`, r.vector, false)}
+  renderExplain(r);
+  $('#results').innerHTML = r.query && !r.blocked ? `<div class="vcompare">${explaining() && m.reranker ? `<p class="vread small"><strong>How to read this:</strong> both columns hold the <em>same</em> candidates from one vector search. Left is the order by ${term('cosine', 'embedding similarity')}; right is the order after the ${term('crossEncoder', 'reranker')} read your words and each product together. ▲ moved up, ▼ moved down, “was #n” is the left-hand rank.</p>` : ''}${list(`Embedding similarity <small class="muted">($vectorSearch · ${esc(e.model)})</small>`, r.vector, false)}
     ${m.reranker ? list(`After rerank <small class="muted">(${esc(m.reranker.model)})</small>`, r.reranked, true) : ''}</div>` : '';
   $('#results').querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openFamily(b.dataset.open, b.dataset.sku)));
 }
@@ -377,7 +426,7 @@ function card(item) {
   const rr = typeof item.why?.rerankScore === 'number';
   const bar = rr ? item.why.rerankScore : item.why?.similarity;
   const why = item.why && state.presenter ? `<div class="why"><div class="sim-bar" title="${rr ? 'Voyage AI rerank relevance score' : 'vectorSearchScore'}"><span style="width:${Math.round(bar * 100)}%"></span></div>
-      <p><strong>Why it matched:</strong> ${rr ? `rerank ${item.why.rerankScore.toFixed(3)} · ` : ''}similarity ${item.why.similarity.toFixed(3)}${item.why.matchedTerms.length ? ` · shared terms: ${item.why.matchedTerms.map(esc).join(', ')}` : ''}</p></div>` : '';
+      <p><strong>Why it matched:</strong> ${rr ? `${term('rerank', 'rerank')} ${item.why.rerankScore.toFixed(3)} · ` : ''}${term('cosine', 'similarity')} ${item.why.similarity.toFixed(3)}${item.why.matchedTerms.length ? ` · shared terms: ${item.why.matchedTerms.map(esc).join(', ')}` : explaining() ? ' · no shared words: matched by meaning' : ''}</p></div>` : '';
   const isFav = favorites().has(item.productId);
   return `<article class="card">
     <div class="card-media">${productImage(item.category)}
@@ -389,7 +438,7 @@ function card(item) {
     ${why}
     ${hasAtp() ? `<p class="delivery tiny" data-dsku="${esc(item.sku)}"></p>` : ''}
     ${priceLine(item)}
-    ${item.retrievedVia && state.presenter ? `<p class="muted tiny">Retrieved via ${item.retrievedVia.map(esc).join(' + ')}</p>` : ''}
+    ${item.retrievedVia && state.presenter ? `<p class="muted tiny">Retrieved via ${item.retrievedVia.map(esc).join(' + ')}${explaining() && item.retrievedVia.length > 1 ? ` · ${term('rrf', 'found by several searches')}` : ''}</p>` : ''}
   </article>`;
 }
 
@@ -526,6 +575,7 @@ async function loadAvailability(sku) {
   let a;
   try { a = await api('/api/availability', { sku }); } catch (e) { box.innerHTML = `<p class="muted small">Availability unavailable: ${esc(e.message)}</p>`; return; }
   if (state.lastSku !== sku || !$('#atpBox')) return;
+  state.lastAtp = a;
   const p = a.promise;
   const stores = p.stores.map((s) => `<li><span>${esc(s.name)}${s.home ? ' <span class="tag">your store</span>' : ''}</span>
       <span class="stock ${s.pickup === 'today' ? 'ok' : s.pickup ? 'mid' : 'bad'}" title="${esc(s.reason || '')}">${s.pickup ? `Pickup ${s.pickup}` : 'Out of stock'}${s.atp !== undefined && s.atp > 0 ? ` · ${s.atp}` : ''}</span></li>`).join('');
@@ -540,6 +590,7 @@ async function loadAvailability(sku) {
           <button type="button" class="link" data-act="sale" data-loc="${esc(b.locationId)}" ${b.onHand < 1 ? 'disabled' : ''}>POS sale</button>
           <button type="button" class="link" data-act="race" data-loc="${esc(b.locationId)}" data-n="${b.atp}" ${b.atp < 1 ? 'disabled' : ''} title="Two shoppers try to reserve all ${b.atp} remaining at once">Race</button></td>` : ''}</tr>`).join('')}
       </tbody></table>
+      ${explaining() ? atpFormula(a.breakdown, persona()?.homeStore) : ''}
       ${sim ? '<div class="atp-foot"><button type="button" class="link" data-act="reset">Reset this SKU</button><span class="muted tiny">Simulated writes to the inventory collection</span></div>' : ''}
       ${a.holds ? `<div class="atp-holds small"><strong>Holds</strong> <span class="muted tiny">(expire after ${a.holdMinutes} min · TTL index + change stream)</span>
         ${a.holds.length ? `<ul>${a.holds.map((h) => `<li>${esc(h.locationId)}: ${h.holds} hold(s), ${h.qty} unit(s) · next expiry ${esc(h.expiresIn)}</li>`).join('')}</ul>
@@ -554,17 +605,22 @@ async function loadAvailability(sku) {
 
 async function atpAction(sku, act, loc, n) {
   if (act === 'refresh') return loadAvailability(sku);
-  let html, ok = true;
+  let html, ok = true, wins;
   if (act === 'race') {
     // Two shoppers ask for all remaining units at the same moment: the conditional update lets exactly one win.
     const rs = await Promise.all([post('/api/inventory/reserve', { sku, location: loc, qty: n }), post('/api/inventory/reserve', { sku, location: loc, qty: n })]);
     html = `<strong>Race for the last ${n} at ${esc(loc)}:</strong><br>${rs.map((r, i) => `Shopper ${i + 1}: ${esc(r.body.message || r.status)}`).join('<br>')}`;
     const won = rs.find((r) => r.body.ok);
     if (won?.body.search) html += `<br><span class="muted">${esc(won.body.search.note)}</span>`;
+    wins = rs.filter((r) => r.body.ok).length;
   } else {
     const r = await post(`/api/inventory/${act}`, { sku, location: loc || '', qty: 1 });
     ok = !!r.body.ok;
     html = esc(r.body.message || `Request failed (${r.status})`) + (r.body.search ? `<br><span class="muted">${esc(r.body.search.note)}</span>` : '');
+  }
+  if (explaining() && ATP_LESSONS[act]) {
+    const slots = !!state.lastAtp?.breakdown?.find((b) => b.locationId === loc)?.slots;
+    html += `<p class="atp-lesson"><strong>What this shows:</strong> ${ATP_LESSONS[act](slots, ok, wins)}</p>`;
   }
   atpMessage = { ok, html };
   await loadAvailability(sku);
@@ -596,7 +652,7 @@ async function openReorder() {
 }
 
 /* ----------------------------- under the hood ----------------------------- */
-async function openHood(sku = state.lastSku || state.last?.items?.[0]?.sku) {
+async function openHood(sku = state.lastSku || state.last?.items?.[0]?.sku, initial) {
   const dlg = $('#hood');
   $('#hoodPre').textContent = 'Loading…';
   if (!dlg.open) dlg.showModal();
@@ -615,9 +671,11 @@ async function openHood(sku = state.lastSku || state.last?.items?.[0]?.sku) {
     const show = (k) => {
       $('#hoodTabs').querySelectorAll('button').forEach((b) => b.setAttribute('aria-selected', b.dataset.k === k));
       $('#hoodPre').textContent = typeof tabs[k] === 'string' ? tabs[k] : JSON.stringify(tabs[k], null, 2);
+      $('#hoodNote').hidden = !(explaining() && HOOD_NOTES[k]);
+      $('#hoodNote').textContent = HOOD_NOTES[k] || '';
     };
     $('#hoodTabs').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => show(b.dataset.k)));
-    show(sku && r.document ? 'Product document' : 'Last query');
+    show(initial || (sku && r.document ? 'Product document' : 'Last query'));
   } catch (e) { $('#hoodPre').textContent = `Error: ${e.message}`; }
 }
 

@@ -31,6 +31,8 @@
     <span id="ragBadge" class="badge" hidden></span>
     <label class="presenter" id="rerankSwitch" hidden title="Second-stage reranking of Smart search, Describe it and Ask (RAG) results"><input type="checkbox" id="rerankToggle" checked /> Rerank <small id="rerankModel"></small></label>
     <label class="presenter"><input type="checkbox" id="presenterToggle" /> Presenter mode</label>
+    <label class="presenter" id="explainSwitch" hidden title="Show a lesson for each tab and a step-by-step explanation of every result"><input type="checkbox" id="explainToggle" /> Explain</label>
+    <button id="glossaryBtn" class="link" type="button" hidden>Glossary</button>
     <button id="hoodBtn" class="link" type="button" hidden>Under the hood ⟶</button>
   </div>
 
@@ -53,6 +55,7 @@
       <button type="submit" class="primary">Search</button>
     </form>
     <div id="examples" class="examples" aria-label="Example searches"></div>
+    <div id="lesson"></div>
   </section>
 
   <div class="layout">
@@ -67,6 +70,7 @@
       <div id="resultHeader" class="result-header"></div>
       <div id="suggestions" class="suggestions" aria-label="Suggested filters"></div>
       <div id="notice"></div>
+      <div id="explain"></div>
       <div id="answer"></div>
       <div id="results" class="grid" aria-live="polite" aria-busy="false"></div>
       <div id="pager" class="pager"></div>
@@ -85,7 +89,16 @@
     <div class="dialog-body">
       <div class="dialog-head"><h2 id="hoodTitle">Under the hood</h2><button class="close" data-close aria-label="Close">×</button></div>
       <div class="tabs small" role="tablist" id="hoodTabs"></div>
+      <p id="hoodNote" class="hood-note small" hidden></p>
       <pre id="hoodPre" tabindex="0"></pre>
+    </div>
+  </dialog>
+
+  <dialog id="glossary" aria-labelledby="glossaryTitle" class="wide">
+    <div class="dialog-body">
+      <div class="dialog-head"><h2 id="glossaryTitle">Glossary</h2><button class="close" data-close aria-label="Close">×</button></div>
+      <p class="muted small">Plain-language definitions of the terms used in this demo. Dotted-underlined words elsewhere show the same definition on hover.</p>
+      <div id="glossaryBody"></div>
     </div>
   </dialog>
 

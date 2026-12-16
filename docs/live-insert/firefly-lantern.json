@@ -1,0 +1,49 @@
+{
+  "_id": "NW-100321",
+  "schemaVersion": {
+    "$numberInt": "1"
+  },
+  "productId": "NWP-08032",
+  "sku": "NW-100321",
+  "retailerId": "northwind-outdoor",
+  "category": "lighting",
+  "name": "Northwind Firefly Solar Lantern — Sage",
+  "title": "Northwind Firefly Solar Lantern",
+  "brand": "Northwind",
+  "brandGenericDesignation": "Core",
+  "manufacturer": "Cedarline",
+  "description": "Collapses flat to slide into a pack, then pops up into a soft, glare-free glow you can hang from the ceiling of your shelter. A built-in solar panel charges it on the hike in, and the USB-C port turns it into a power bank for a GPS or smartphone. Firefly lantern, 300 lumens, solar + USB-C. Made by Cedarline.",
+  "attributes": {
+    "output": "300 lumens",
+    "power": "Solar + USB-C",
+    "color": "Sage"
+  },
+  "handlingFlags": [
+    "Rechargeable",
+    "Waterproof"
+  ],
+  "status": "active",
+  "sources": {
+    "erp": {
+      "system": "ERP item master (simulated)",
+      "itemId": "ERP-100321",
+      "syncedAt": "2026-12-16T15:00:00Z"
+    },
+    "pim": {
+      "system": "Catalog/PIM (simulated)",
+      "contentVersion": 1,
+      "syncedAt": "2026-12-16T15:00:00Z"
+    }
+  },
+  "availability": {
+    "pickupStores": [
+      "Boulder",
+      "Denver"
+    ],
+    "shipToHome": true
+  },
+  "embeddingText": "Handling: Rechargeable; Waterproof. Product: Northwind Firefly Solar Lantern — Sage. Category: Headlamps. Type: Core. Brightness: 300 lumens. Power: Solar + USB-C. Color: Sage. Collapses flat to slide into a pack, then pops up into a soft, glare-free glow you can hang from the ceiling of your shelter. A built-in solar panel charges it on the hike in, and the USB-C port turns it into a power bank for a GPS or smartphone. Firefly lantern, 300 lumens, solar + USB-C. Made by Cedarline.",
+  "updatedAt": {
+    "$date": "2026-12-16T15:00:00Z"
+  }
+}

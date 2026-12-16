@@ -54,6 +54,15 @@ If you change the embedding provider, run steps 3–4 again, because the vector 
 | **Voyage AI** *(embed + rerank)* | `/api/voyage` | Model cards (embedding model and dims, who embeds — app or Atlas, active vector index type `vector`/`autoEmbed`, rerank model), the active vector index definition, and **one** `$vectorSearch` shown twice side by side: embedding-similarity order vs Voyage rerank order, with ▲/▼ rank changes and both scores. |
 | **Ask** *(RAG)* | `/api/ask` | Grounded answer with SKU citations. |
 
+**Explain mode (teaching layer, `public/learn.js`):** with Presenter mode on, the **Explain** switch (on by default, remembered in the browser) adds:
+- a **Lesson** card per tab: the problem, how it works, example queries with *what to notice*, and the MongoDB features used;
+- a **What just happened** panel under every result, built from the real response: route → searches → merge/rerank → what the persona may see, plain language first with the technical detail underneath;
+- hover definitions on jargon (ANN/ENN, RRF, cross-encoder, TTL…) and a **Glossary**;
+- an ATP **Read it** line and a **What this shows** note after each inventory action;
+- one-line captions in **Under the hood**.
+
+Untick it to present on a clean screen. The demo scripts (`docs/DEMO_SCRIPT*.md`) follow the same Problem → Show → Explain → Takeaway structure.
+
 **Live auto-embedding beat:** `PROFILE=<id> uv run scripts/demo_autoembed.py` walks through (1) the current indexes and pointer, (2) the `autoEmbed` index definition, (3) creating it next to the live index, waiting until READY and cutting over. The running app follows the pointer, so refreshing the Voyage AI tab shows `autoEmbed` without a restart. `--yes` skips the pauses; `--back` rolls back to the previous (app-embedded) index. Start from an app-embedded index (`EMBEDDING_MODE=app uv run scripts/create_indexes.py`) so there is something to switch from.
 
 ## Available to promise (ATP) — Northwind
