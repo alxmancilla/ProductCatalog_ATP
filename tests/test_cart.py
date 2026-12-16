@@ -165,19 +165,24 @@ async def test_checkout_with_an_expired_hold_changes_nothing(northwind):
     assert (await cart.checkout(member))['ok']
 
 
-async def test_pickup_lines_take_todays_slots(northwind):
+async def test_pickup_lines_take_the_promised_days_slot(northwind):
     svc, _, cart = await _setup(northwind, NW_ENV)
     member = resolve_persona(northwind, 'member')
     limit = next(x for x in northwind['fulfillment']['locations'] if x['id'] == 'BOU')['pickupCapacity']
-    skus = _skus_with(northwind, lambda L: L['BOU']['atp'] >= 1, n=limit + 1)
+    skus = _skus_with(northwind, lambda L: L['BOU']['atp'] >= 1, n=2 * limit + 1)
     for sku in skus[:limit]:
         r = await cart.add(member, sku, 1, 'pickup')
-        assert r['ok'] and 'pickup at Boulder' in r['message']
-    full = await cart.add(member, skus[limit], 1, 'pickup')
-    assert not full['ok'] and full['reason'] == 'capacity'
+        assert r['ok'] and 'pickup today at Boulder' in r['message']
+    for sku in skus[limit:2 * limit]:  # today is full: promised and booked for tomorrow
+        r = await cart.add(member, sku, 1, 'pickup')
+        assert r['ok'] and 'pickup tomorrow at Boulder' in r['message']
+    full = await cart.add(member, skus[2 * limit], 1, 'pickup')
+    assert not full['ok'] and full['reason'] == 'capacity' and "tomorrow's pickup slots are full" in full['message']
     c = await cart.get(member)
-    assert len(c['lines']) == limit and all(x['promise'].startswith('Pickup') for x in c['lines'])
-    assert (await cart.add(member, skus[limit], 1, 'ship'))['ok']  # delivery isn't limited by pickup slots
+    # Each line keeps the day it booked, even though today's capacity is now used up.
+    assert [x['promise'] for x in c['lines']] == ['Pickup today at Boulder'] * limit + ['Pickup tomorrow at Boulder'] * limit
+    assert {x['slotId'] for x in c['lines'][limit:]} == {'BOU:2026-12-15'}
+    assert (await cart.add(member, skus[2 * limit], 1, 'ship'))['ok']  # delivery isn't limited by pickup slots
 
 
 async def test_cart_is_bounded(northwind):

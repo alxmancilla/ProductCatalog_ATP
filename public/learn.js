@@ -313,7 +313,9 @@ export const CART_LESSONS = {
 
 /* ------------------------ available to promise (ATP) ------------------------ */
 export function atpFormula(breakdown, homeId) {
-  const b = breakdown.find((x) => x.locationId === homeId) || breakdown.find((x) => x.onlineEnabled) || breakdown[0];
+  const online = breakdown.filter((x) => x.onlineEnabled);
+  const b = breakdown.find((x) => x.locationId === homeId)
+    || online.reduce((best, x) => (!best || x.atp > best.atp ? x : best), null) || breakdown[0];
   if (!b) return '';
   const calc = b.onlineEnabled
     ? `${b.onHand} on hand − ${b.reserved} reserved − ${b.safetyStock} safety stock = <strong>${b.atp} available to promise</strong>`
@@ -325,7 +327,7 @@ export const ATP_LESSONS = {
   reserve: (slots, ok) => ok
     ? `One ${term('conditional', 'conditional update')}: “add 1 to reserved only if ATP ≥ 1”. It succeeds completely or not at all. A hold that expires in 15 min was written in the same ${term('transaction', 'transaction')}${slots ? ', together with one of today’s pickup slots' : ''}.`
     : `Refused, and nothing changed: the ${term('conditional', 'condition')} no longer held${slots ? ' or today’s pickup slots are full. Stock and slot are taken in one transaction, so a refused slot leaves the stock untouched' : ''}.`,
-  sale: () => `A sale at the till recomputes ATP from the stored numbers. It may use ${term('safety', 'safety stock')}; an online reservation can’t. Only the inventory document changed — no search re-indexing.`,
+  sale: (slots, ok, wins, warehouse) => `${warehouse ? 'An order from another channel (phone, EDI) shipping from this DC' : 'A sale at the till'} recomputes ATP from the stored numbers. It may use ${term('safety', 'safety stock')}; an online reservation can’t. Only the inventory document changed — no search re-indexing.`,
   race: (slots, ok, wins) => wins === 1
     ? `Both shoppers sent the same ${term('conditional', 'conditional update')} at the same moment. MongoDB checks the condition and applies the change atomically on the document, so exactly one wins. No locks, no oversell.`
     : `Neither shopper got the units${slots ? ' — this store’s daily pickup slots can’t take that many units. Try a location without a Slots limit, or Reset this SKU, which also clears today’s slots' : ''}. A refused ${term('conditional', 'conditional update')} changes nothing, so stock can’t go negative.`,

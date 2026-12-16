@@ -421,7 +421,10 @@ function priceLine(item) {
   }
   return `<p class="locked-line">🔒 Sign in as a verified account to see ${esc(restrictedLabels().toLowerCase())}</p>`;
 }
-const stockClass = (v) => (/in stock|ready/i.test(v) ? 'ok' : /limited|ships/i.test(v) ? 'mid' : 'bad');
+const stockClass = (v) => (/in stock|ready/i.test(v) ? 'ok' : /limited|ships|low/i.test(v) ? 'mid' : 'bad');
+// Availability for list views: ATP (same source as the buy box) when the profile has stock locations, else the offer's status.
+const stockText = (x) => (x.stock ? `${x.stock.band}${x.stock.atp !== undefined ? ` · ${x.stock.atp}` : ''}` : x.account?.inventoryStatus || '—');
+const isAvailable = (x) => (x.stock ? x.stock.promisable : /in stock|ready/i.test(x.account?.inventoryStatus || ''));
 
 function card(item) {
   const a = item.attributes || {};
@@ -496,7 +499,7 @@ function renderFamily(f, selectedSku, tab = 'details') {
         const match = f.variants.some((x) => axisValue(x, ax.key) === val);
         return `<option value="${esc(val)}" ${axisValue(v, ax.key) === val ? 'selected' : ''} ${match ? '' : 'disabled'}>${esc(val)}</option>`;
       }).join('')}</select></label>`).join('');
-  const alternatives = f.inStockAlternatives.filter((s) => s !== v.sku && v.account && !/in stock|ready/i.test(v.account.inventoryStatus || ''));
+  const alternatives = f.inStockAlternatives.filter((s) => s !== v.sku && v.account && !isAvailable(v));
   const restricted = `<section class="buy-box">
       ${v.account
         ? `<div class="price">${esc(fmt(v.account.price, 'currency', v.account.currency))}<small> your price</small></div>
@@ -517,7 +520,7 @@ function renderFamily(f, selectedSku, tab = 'details') {
       </div>
       <p class="muted small">${esc(v.description)}</p>`;
   const optionsTable = `<table class="kv variants-table"><thead><tr><th>SKU</th>${f.axes.map((a) => `<th>${esc(a.label)}</th>`).join('')}${v.account ? '<th>Your price</th><th>Availability</th>' : ''}</tr></thead><tbody>
-      ${f.variants.map((x) => `<tr class="${x.sku === v.sku ? 'sel' : ''}"><td><button type="button" class="link" data-pick="${esc(x.sku)}">${esc(x.sku)}</button></td>${f.axes.map((a) => `<td>${esc(axisValue(x, a.key))}</td>`).join('')}${x.account ? `<td>${esc(fmt(x.account.price, 'currency', x.account.currency))}</td><td class="stock ${stockClass(x.account.inventoryStatus)}">${esc(x.account.inventoryStatus)}</td>` : ''}</tr>`).join('')}
+      ${f.variants.map((x) => `<tr class="${x.sku === v.sku ? 'sel' : ''}"><td><button type="button" class="link" data-pick="${esc(x.sku)}">${esc(x.sku)}</button></td>${f.axes.map((a) => `<td>${esc(axisValue(x, a.key))}</td>`).join('')}${x.account ? `<td>${esc(fmt(x.account.price, 'currency', x.account.currency))}</td><td class="stock ${stockClass(stockText(x))}">${esc(stockText(x))}</td>` : ''}</tr>`).join('')}
     </tbody></table>`;
   const documents = `<ul class="docs">${f.documents.map((d) => `<li><span class="doc-icon" aria-hidden="true">📄</span> ${esc(d)} <span class="muted tiny">(sample — not available in demo)</span></li>`).join('')}</ul>
       <p class="muted small">In production these come from the PIM/DAM and regulatory content sources.</p>`;
@@ -638,7 +641,8 @@ async function loadAvailability(sku) {
         <td>${b.onHand}</td><td>−${b.reserved}</td><td>−${b.safetyStock}</td><td><strong>${b.atp}</strong></td>
         <td>${b.slots ? `<span class="${b.slots.used >= b.slots.limit ? 'stock bad' : ''}">${b.slots.used}/${b.slots.limit}</span>` : '—'}</td>
         ${sim ? `<td class="atp-actions"><button type="button" class="link" data-act="reserve" data-loc="${esc(b.locationId)}" ${b.atp < 1 ? 'disabled' : ''}>Reserve 1</button>
-          <button type="button" class="link" data-act="sale" data-loc="${esc(b.locationId)}" ${b.onHand < 1 ? 'disabled' : ''}>POS sale</button>
+          <button type="button" class="link" data-act="sale" data-loc="${esc(b.locationId)}" ${b.onHand < 1 ? 'disabled' : ''}
+            title="${b.type === 'warehouse' ? 'An order from another channel (phone, EDI) shipped from this DC' : 'A walk-in sale at the till'}">${b.type === 'warehouse' ? 'Phone/EDI order' : 'POS sale'}</button>
           <button type="button" class="link" data-act="race" data-loc="${esc(b.locationId)}" data-n="${b.atp}" ${b.atp < 1 ? 'disabled' : ''} title="Two shoppers try to reserve all ${b.atp} remaining at once">Race</button></td>` : ''}</tr>`).join('')}
       </tbody></table>
       ${explaining() ? atpFormula(a.breakdown, persona()?.homeStore) : ''}
@@ -670,8 +674,8 @@ async function atpAction(sku, act, loc, n) {
     html = esc(r.body.message || `Request failed (${r.status})`) + (r.body.search ? `<br><span class="muted">${esc(r.body.search.note)}</span>` : '');
   }
   if (explaining() && ATP_LESSONS[act]) {
-    const slots = !!state.lastAtp?.breakdown?.find((b) => b.locationId === loc)?.slots;
-    html += `<p class="atp-lesson"><strong>What this shows:</strong> ${ATP_LESSONS[act](slots, ok, wins)}</p>`;
+    const row = state.lastAtp?.breakdown?.find((b) => b.locationId === loc);
+    html += `<p class="atp-lesson"><strong>What this shows:</strong> ${ATP_LESSONS[act](!!row?.slots, ok, wins, row?.type === 'warehouse')}</p>`;
   }
   atpMessage = { ok, html };
   await loadAvailability(sku);
@@ -784,7 +788,7 @@ async function openReorder() {
         <td><button type="button" class="link" data-open="${esc(p.productId)}" data-sku="${esc(p.sku)}">${esc(p.title || p.name)}</button><div class="muted tiny">${esc(p.sku)} · ${esc(p.attributes.packageDescription || p.attributes.packSize || '')} · ${esc(p.manufacturer)}</div></td>
         <td>${esc(fmt(p.history.lastOrderedAt, 'date'))}</td><td>${p.history.lastQuantity}</td><td>${p.history.timesOrdered}×</td>
         <td>${esc(fmt(p.account?.price, 'currency', p.account?.currency))}</td>
-        <td class="stock ${stockClass(p.account?.inventoryStatus || '')}">${esc(p.account?.inventoryStatus || '—')}</td>
+        <td class="stock ${stockClass(stockText(p))}">${esc(stockText(p))}</td>
         <td>${canBuy()
           ? `<button type="button" class="primary small" data-add="${esc(p.sku)}" data-q="${p.history.lastQuantity}" title="Add ${p.history.lastQuantity} (last quantity) for delivery">${esc(state.profile.ordering?.label || 'Add')}</button>`
           : `<button type="button" class="primary small" disabled title="${esc(state.profile.ordering?.disabledReason || '')}">${esc(state.profile.ordering?.label || 'Add')}</button>`}</td></tr>`).join('');

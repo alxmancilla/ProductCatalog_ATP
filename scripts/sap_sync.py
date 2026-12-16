@@ -11,6 +11,7 @@ from pathlib import Path
 
 from _common import arg, flag, writer_uri
 
+from catalog_demo.atp import collection_name as atp_collection, fulfillment, stock_for_synced
 from catalog_demo.families import family_key, refresh_families
 from catalog_demo.catalog import embed_products
 from catalog_demo.embed import create_embedder
@@ -70,10 +71,20 @@ async def main():
         if EMBEDDING_MODE != 'atlas':  # with Automated Embedding, Atlas re-embeds changed embeddingText itself
             await embed_products(profile, embedder, to_embed)
             to_stored_vectors(to_embed)
+        # Stock (ATP profiles): a replaced product keeps its availability summary; a new SKU gets starting inventory.
+        new_inventory = []
+        if fulfillment(profile) and plan['upserts']:
+            docs = [u['doc'] for u in plan['upserts']]
+            existing = await coll.database[atp_collection(profile)].find({'sku': {'$in': [d['sku'] for d in docs]}}).to_list()
+            new_inventory = stock_for_synced(profile, docs, existing)
         ops = [*(ReplaceOne({'_id': u['doc']['_id']}, u['doc'], upsert=True) for u in plan['upserts']),
                *(UpdateOne({'_id': d['_id']}, {'$set': d['set']}) for d in plan['deactivations'])]
         if ops:
             r = await coll.bulk_write(ops, ordered=False)
+            if new_inventory:
+                await coll.database[atp_collection(profile)].bulk_write(
+                    [UpdateOne({'_id': d['_id']}, {'$setOnInsert': d}, upsert=True) for d in new_inventory], ordered=False)
+                print(f"Inventory: {len(new_inventory)} location × SKU documents created for new SKUs (existing stock untouched).")
             print(f'\nApplied: {r.upserted_count} inserted, {r.modified_count} modified, {len(to_embed)} re-embedded. '
                   'Atlas Search & Vector indexes update automatically from the collection.')
             # Keep the derived family search documents in step with the SKUs that changed.

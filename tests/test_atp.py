@@ -99,16 +99,14 @@ async def test_pickup_capacity_is_taken_with_the_stock(northwind):
             if inventory_for_sku(northwind, p['sku'], p['productId'])[0]['atp'] > 0][:limit + 1]
     for sku in skus[:limit]:
         r = await a.reserve(sku, 'BOU', 1)
-        assert r['ok'] and r['slot']['limit'] == limit and 'transaction' in r['operation']
-    full = await a.reserve(skus[limit], 'BOU', 1)
-    assert not full['ok'] and full['reason'] == 'capacity'
-    # Both or neither: the refused reservation left that SKU's stock untouched.
-    after = (await a.availability(skus[limit], resolve_persona(northwind, 'member')))['breakdown'][0]['reserved']
-    assert after == inventory_for_sku(northwind, skus[limit], 'X')[0]['reserved']
+        assert r['ok'] and r['slot']['limit'] == limit and 'transaction' in r['operation'] and 'today' in r['message']
     p = (await a.availability(skus[limit], resolve_persona(northwind, 'member')))['promise']
     assert p['pickupLabel'].startswith('Pickup tomorrow at Boulder') and 'full' in p['pickupLabel']
+    # Today is full, so the next order is promised tomorrow and takes tomorrow's slot (not today's).
+    nxt = await a.reserve(skus[limit], 'BOU', 1)
+    assert nxt['ok'] and 'tomorrow' in nxt['message'] and (await svc.engine.get_holds(skus[limit]))[0]['slotId'] == 'BOU:2026-12-15'
     await a.reset(skus[0])
-    assert (await a.reserve(skus[limit], 'BOU', 1))['ok']  # reset frees today's slots
+    assert (await a.availability(skus[1], resolve_persona(northwind, 'member')))['promise']['pickupLabel'].startswith('Pickup today')
 
 
 async def test_card_badges(northwind):
@@ -260,3 +258,35 @@ async def test_change_stream_handlers(northwind):
     assert w.stats['holdsReleased'] == 1
     await w._on_inventory({'operationType': 'update', 'documentKey': {'_id': f'DEN:{sku}'}})
     assert 'Denver' in (await svc.engine.get_summary(sku))['pickupStores']
+
+
+def test_synced_products_keep_stock(masters):
+    from catalog_demo.atp import stock_for_synced
+    g = generate_catalog(masters, count=20)
+    known, new = dict(g['products'][0]), {**g['products'][1], '_id': 'MP-199999', 'sku': 'MP-199999', 'productId': 'MPP-99999'}
+    known.pop('availability', None)  # a whole-document replace from SAP carries no summary
+    existing = [d for d in g['inventory'] if d['sku'] == known['sku']]
+    created = stock_for_synced(masters, [known, new], existing)
+    assert known['availability'] == availability_summary(masters, existing)  # summary restored from live stock
+    assert {d['_id'] for d in created} == {'CMH:MP-199999', 'RNO:MP-199999'}  # new SKU gets starting inventory
+    assert new['availability'] == availability_summary(masters, created)
+
+
+async def test_list_views_use_atp_and_respect_gating(masters, northwind):
+    svc = await create_catalog_service(masters, {**NW_ENV, 'PROFILE': 'masters-pharma'})
+    a = AtpService(masters, svc.engine)
+    skus = [p['sku'] for p in generate_catalog(masters, count=10)['products']]
+    assert await a.stock(skus, resolve_persona(masters, 'public')) == {}
+    assert await a.stock(skus, resolve_persona(masters, 'pending')) == {}
+    buyer = await a.stock(skus, resolve_persona(masters, 'riverbend'))
+    for sku in skus:
+        total = sum(d['atp'] for d in inventory_for_sku(masters, sku, 'X'))
+        assert buyer[sku]['atp'] == total and buyer[sku]['promisable'] == (total > 0)
+    nsvc = await create_catalog_service(northwind, NW_ENV)
+    guest = await AtpService(northwind, nsvc.engine).stock(['NW-100002'], resolve_persona(northwind, 'public'))
+    assert set(guest['NW-100002']) == {'band', 'promisable'}  # Northwind guests see bands, not counts
+
+
+async def test_reorder_list_shows_atp(ux):
+    r = await ux.reorder(persona='riverbend')
+    assert r['available'] and all('stock' in p and 'atp' in p['stock'] for p in r['items'])

@@ -34,7 +34,7 @@ For each delta record:
 2. **Merge** it onto the existing document (partial deltas keep untouched attributes), or create a new one.
 3. **Validate** with the same profile-generated rules as the Atlas `$jsonSchema`. Invalid records are **rejected and reported**, not loaded.
 4. **Re-embed only if the embedding text changed** (`embeddingMeta.sourceHash`). An identical record is a no-op.
-5. **Apply** with `bulk_write` (replace/upsert + discontinue). In mock mode the script prints the plan.
+5. **Apply** with `bulk_write` (replace/upsert + discontinue). In mock mode the script prints the plan. With stock locations (Masters DCs), each replaced product gets its availability summary re-stamped from live inventory, and a new SKU gets starting inventory (insert-only), so it is orderable straight away.
 
 
 Sample: `profiles/masters-pharma/sap-delta.sample.json` → 1 update with re-embed, 1 insert, 1 discontinue, 1 rejected (missing dosage form).

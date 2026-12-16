@@ -32,7 +32,10 @@ async def test_family_access_boundary_and_in_stock(ux):
     buyer = await ux.family('MPP-01081', persona='riverbend')
     assert all(v['account']['price'] > 0 for v in buyer['variants'])
     by_sku = {v['sku']: v for v in buyer['variants']}
-    assert all(by_sku[s]['account']['inventoryStatus'] == 'In stock' for s in buyer['inStockAlternatives'])
+    # Alternatives come from ATP (the buy box's source), not from the static offer status.
+    assert all(by_sku[s]['stock']['promisable'] and by_sku[s]['stock']['atp'] > 0 for s in buyer['inStockAlternatives'])
+    assert {s for s, v in by_sku.items() if v['stock']['promisable']} == set(buyer['inStockAlternatives'])
+    assert all('stock' not in v for v in pub['variants'])  # stock levels are restricted on Masters
     assert buyer['ordering']['enabled'] is True and buyer['ordering']['label'] == 'Add to order'
 
 

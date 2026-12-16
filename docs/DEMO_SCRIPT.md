@@ -97,6 +97,20 @@ For a pure storefront look, leave Presenter mode off (beats 1–5 of the shopper
   - → *Tech:* `fulfillment.requiresAccount: true` gates `/api/availability` and the card dates; `carts` (bounded, TTL 72 h) and `orders` are validated collections; checkout is one multi-document transaction across `reservations`, `inventory`, `reservation_releases`, `orders` and `carts`.
 - **Takeaway:** "The same catalog, the same stock rules, from search to a submitted order."
 
+### 5c. Stock you can promise (optional, +1:30, presenter mode)
+
+- **Problem:** "Two pharmacies order the last cases at the same time. The DC must never promise the same unit twice, and an abandoned order must give its stock back."
+- **Show** (as **Riverbend**, on any product page, **ATP by location**):
+  1. **Read it:** "Columbus: on hand minus reserved minus safety stock = available to promise. Reno is the second DC, a day slower."
+  2. **Race** at Columbus: two orders for every remaining unit at the same moment. One wins, one gets *another order got there first*.
+  3. **Phone/EDI order** at Columbus after ATP hits 0: it still goes through, because an order from another channel may use safety stock; an online reservation can't.
+  4. **Expire holds now**, then **Refresh** after about a minute: the TTL index deleted the hold and the change stream gave the units back.
+  5. Sell a product out at both DCs: its buy box says *Not available for delivery* and the **Add to order** button turns into *Out of stock*.
+  6. **Reset this SKU**.
+- **Explain:** "One conditional update per reservation, no locks. Holds expire by themselves. And none of this is visible to the public visitor or to Harbor Lane: stock levels are restricted data for Masters."
+  - → *Tech:* `inventory` (one document per DC × SKU, validator rejects negatives), `findOneAndUpdate({atp: {$gte: qty}})`, `reservations` with TTL + change-stream pre-images, `fulfillment.requiresAccount` gating `/api/availability`, `/api/delivery` and list stock.
+- **Takeaway:** "The promise on the screen is the stock in the database, for every channel."
+
 ## 6. Category-specific detail page (4:40–5:20)
 
 - **Problem:** "Each product type needs its own detail page, from one data model."

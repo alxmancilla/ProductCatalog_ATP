@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 
 from . import audit
 from .access import can_see_account_fields
-from .atp import RESERVATIONS_COLLECTION, location_by_id, locations, pickup_window, ship_label, ship_window
+from .atp import RESERVATIONS_COLLECTION, day_word, location_by_id, locations, pickup_window, ship_label, ship_window, slots_of
 
 CART_COLLECTION = 'carts'
 ORDERS_COLLECTION = 'orders'
@@ -90,14 +90,15 @@ def choose_location(profile: dict, inv: list[dict], mode: str, qty: int, persona
     return cands[0], None
 
 
-def line_promise(profile: dict, line: dict, inv_doc: dict | None, now: datetime, capacity: dict) -> str:
+def line_promise(profile: dict, line: dict, now: datetime) -> str:
+    """What this line promises. A pickup line already owns its day's slot, so its day comes from the line, not from
+    today's remaining capacity (which its own reservation may have used up)."""
     loc = location_by_id(profile, line['locationId'])
     if not loc:
         return line['locationId']
     if line['mode'] == 'pickup':
-        # The line's own units are already held (ATP may now be 0): only the day (today / tomorrow) matters here.
-        pw = pickup_window(loc, {**(inv_doc or {}), 'atp': max(1, (inv_doc or {}).get('atp', 0))}, now, capacity)
-        return f"Pickup {pw['when'] or 'when available'} at {loc['name']}"
+        day = line.get('pickupDate')
+        return f"Pickup {day_word(datetime.fromisoformat(day).date(), now.date()) if day else 'when ready'} at {loc['name']}"
     w = ship_window(loc, now, ship_label(profile))
     return f"{w['label']} (from {loc['name']})"
 
@@ -150,9 +151,7 @@ class CartService:
         holds = await self.engine.get_holds_by_ids([x['holdId'] for x in lines])
         skus = list(dict.fromkeys(x['sku'] for x in lines))
         prices = await self._prices(persona, skus)
-        inv = {f"{d['locationId']}:{d['sku']}": d for d in (await self.engine.get_inventory(skus))['items']} if skus else {}
         local = self.atp.now()
-        capacity = await self.atp._capacity_today(local)
         out, total, currency = [], 0.0, None
         for x in lines:
             h = holds.get(x['holdId'])
@@ -166,7 +165,7 @@ class CartService:
             out.append({**x, 'hold': 'active' if active else 'expired', 'holdExpiresAt': exp.isoformat() if exp else None,
                         'expiresInSeconds': int((exp - now).total_seconds()) if active else 0,
                         'unitPrice': price, 'currency': o.get('currency'), 'lineTotal': line_total,
-                        'promise': line_promise(self.profile, x, inv.get(f"{x['locationId']}:{x['sku']}"), local, capacity)})
+                        'promise': line_promise(self.profile, x, local)})
         expired = [x['lineId'] for x in out if x['hold'] == 'expired']
         return {'ok': True, 'cartId': cart_id_for(persona), 'lines': out, 'count': sum(x['qty'] for x in out),
                 'total': round(total, 2), 'currency': currency or self.profile['catalog'].get('currency'),
@@ -198,21 +197,24 @@ class CartService:
         if not loc:
             return {'ok': False, 'reason': 'stock', 'message': f"Could not add {qty} × {p.get('title') or p.get('name') or sku}: {why}."}
         now = self._utcnow()
-        slot = self.atp._slot(loc, local) if mode == 'pickup' else None
+        slot, day = (await self.atp.pickup_slot(loc, next((d for d in inv if d['locationId'] == loc['id']), None), local)
+                     if mode == 'pickup' else (None, None))
         line_id = uuid.uuid4().hex[:12]
         hold = {**self.atp._hold(sku, loc['id'], qty, slot), 'cartId': cart_id_for(persona), 'lineId': line_id}
         line = {'lineId': line_id, 'sku': sku, 'productId': p['productId'], 'title': p.get('title') or p.get('name'),
                 'category': p.get('category'), 'qty': qty, 'mode': mode, 'locationId': loc['id'], 'locationName': loc['name'],
                 'holdId': hold['_id'], 'slotId': slot['_id'] if slot else None, 'slotLimit': slot['limit'] if slot else None,
-                'addedAt': now}
+                'pickupDate': day.isoformat() if day else None, 'addedAt': now}
         cart = {'_id': cart_id_for(persona), 'line': line, 'maxItems': max_lines(self.profile),
                 'base': self._cart_base(persona, now), 'expiresAt': self._cart_expiry(now)}
         r = await self.engine.reserve(sku, loc['id'], qty, slot, hold, cart=cart)
         if not r.get('doc'):
-            why = {'stock': 'no longer available — another order got there first', 'capacity': "today's pickup slots are full",
+            why = {'stock': 'no longer available — another order got there first',
+                   'capacity': f"{slots_of(day, local.date())} pickup slots are full",
                    'cartFull': f'the cart already has {max_lines(self.profile)} lines'}[r['failed']]
             return {'ok': False, 'reason': r['failed'], 'message': f"Could not add {qty} × {line['title']}: {why}."}
-        where = f"pickup at {loc['name']}" if mode == 'pickup' else f"{ship_label(self.profile).lower()} from {loc['name']}"
+        where = (f"pickup {day_word(day, local.date())} at {loc['name']}" if mode == 'pickup'
+                 else f"{ship_label(self.profile).lower()} from {loc['name']}")
         return {'ok': True, 'lineId': line_id,
                 'message': (f"Added {qty} × {line['title']} ({where}). {qty} unit(s) held for {self.atp.hold_minutes()} min; "
                             f"ATP at {loc['name']} now {r['doc']['atp']}."),
@@ -236,7 +238,9 @@ class CartService:
         expires = self._utcnow() + timedelta(minutes=self.atp.hold_minutes())
         r = await self.engine.cart_adjust(cart_id_for(persona), line, delta, expires)
         if not r.get('ok'):
-            why = {'stock': f"only {line['qty']} could be held at {line['locationName']}", 'capacity': "today's pickup slots are full",
+            day = datetime.fromisoformat(line['pickupDate']).date() if line.get('pickupDate') else None
+            why = {'stock': f"only {line['qty']} could be held at {line['locationName']}",
+                   'capacity': f"{slots_of(day, self.atp.now().date())} pickup slots are full",
                    'expired': 'its hold has expired — remove it and add it again'}[r['failed']]
             return {'ok': False, 'reason': r['failed'], 'message': f"Could not change {line['title']} to {qty}: {why}."}
         return {'ok': True, 'message': (f"{line['title']}: {line['qty']} → {qty}. {'Held' if delta > 0 else 'Released'} {abs(delta)} unit(s) "

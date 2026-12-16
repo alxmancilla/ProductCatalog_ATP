@@ -56,6 +56,7 @@ async def create_context(env: Mapping[str, str] | None = None, jwks_client=None)
     allowed = {f['path'] for c in profile['categories'] for f in facet_fields_for(profile, c['id'])}
     # The per-location ATP arithmetic is a presenter view: shown with demo personas, never with real (OIDC) identities.
     atp = AtpService(profile, svc.engine, show_breakdown=identity.mode != 'oidc')
+    ux.atp = atp
     # The write endpoints are a presenter tool: on by default with demo personas, off with real identities unless
     # explicitly enabled (INVENTORY_SIMULATION=on).
     sim_setting = (env.get('INVENTORY_SIMULATION') or ('off' if identity.mode == 'oidc' else 'on')).lower()

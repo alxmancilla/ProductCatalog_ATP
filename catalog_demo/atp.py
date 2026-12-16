@@ -90,6 +90,23 @@ def generate_inventory(profile: dict, products: list[dict]) -> list[dict]:
     return out
 
 
+def stock_for_synced(profile: dict, docs: list[dict], inventory: list[dict]) -> list[dict]:
+    """For products written by a source-system sync (whole-document replace): stamp each with the availability summary of
+    its existing inventory, and return starting inventory for SKUs that have none yet (new items). Live stock is never
+    overwritten; the caller inserts the returned documents only where they don't exist."""
+    by_sku: dict[str, list[dict]] = {}
+    for d in inventory:
+        by_sku.setdefault(d['sku'], []).append(d)
+    new: list[dict] = []
+    for doc in docs:
+        inv = by_sku.get(doc['sku'])
+        if not inv:
+            inv = inventory_for_sku(profile, doc['sku'], doc['productId'])
+            new.extend(inv)
+        doc[SUMMARY_FIELD] = availability_summary(profile, inv)
+    return new
+
+
 def band(profile: dict, atp: int) -> str:
     low = int((fulfillment(profile) or {}).get('lowStockThreshold', 3))
     return 'Out of stock' if atp <= 0 else 'Low stock' if atp <= low else 'In stock'
@@ -146,6 +163,22 @@ def ship_label(profile: dict) -> str:
 
 def capacity_id(loc_id: str, day: date) -> str:
     return f'{loc_id}:{day.isoformat()}'
+
+
+def pickup_day(loc: dict, inv_doc: dict | None, now: datetime, capacity: dict | None) -> date | None:
+    """The day a new pickup order at this store would be ready, by the same rule as the promise: today, or tomorrow
+    after the pickup cut-off or once today's slots are full. None if the store can't promise it at all."""
+    when = pickup_window(loc, inv_doc, now, capacity)['when']
+    return now.date() if when == 'today' else now.date() + timedelta(days=1) if when == 'tomorrow' else None
+
+
+def day_word(day: date, today: date) -> str:
+    return 'today' if day == today else 'tomorrow' if day == today + timedelta(days=1) else _fmt_day(day)
+
+
+def slots_of(day: date | None, today: date) -> str:
+    """"today's" / "tomorrow's" / "Wed Dec 16's", for messages about a day's pickup slots."""
+    return f"{day_word(day, today)}'s" if day else "the day's"
 
 
 def pickup_window(loc: dict, inv_doc: dict | None, now: datetime, capacity: dict | None) -> dict:
@@ -322,14 +355,20 @@ class AtpService:
         """`fulfillment.requiresAccount`: availability is restricted data for this retailer (e.g. wholesale stock levels)."""
         return not (fulfillment(self.profile) or {}).get('requiresAccount') or self._counts_visible(persona)
 
-    def _slot(self, loc: dict, now: datetime) -> dict | None:
-        """Today's pickup-capacity document for a store (None if the store has no capacity limit)."""
+    def _slot(self, loc: dict, now: datetime, day: date | None = None) -> dict | None:
+        """The pickup-capacity document for a store and day (default today; None if the store has no capacity limit)."""
         if not (loc.get('pickup') and loc.get('pickupCapacity')):
             return None
+        day = day or now.date()
         # Kept two days after the store-local day ends, then removed by the TTL index on expiresAt.
-        day_end = datetime.combine(now.date() + timedelta(days=1), datetime.min.time(), tzinfo=now.tzinfo)
-        return {'_id': capacity_id(loc['id'], now.date()), 'locationId': loc['id'], 'date': now.date().isoformat(),
+        day_end = datetime.combine(day + timedelta(days=1), datetime.min.time(), tzinfo=now.tzinfo)
+        return {'_id': capacity_id(loc['id'], day), 'locationId': loc['id'], 'date': day.isoformat(),
                 'limit': int(loc['pickupCapacity']), 'expiresAt': (day_end + timedelta(days=2)).astimezone(timezone.utc)}
+
+    async def pickup_slot(self, loc: dict, inv_doc: dict | None, now: datetime) -> tuple[dict | None, date | None]:
+        """Slot document and day for a new pickup order: tomorrow's slot after the cut-off or when today is full."""
+        day = pickup_day(loc, inv_doc, now, await self._capacity_today(now))
+        return (self._slot(loc, now, day) if day else None), day
 
     async def _capacity_today(self, now: datetime) -> dict:
         ids = [capacity_id(x['id'], now.date()) for x in locations(self.profile) if x.get('pickupCapacity')]
@@ -358,6 +397,19 @@ class AtpService:
             out['searchSummary'] = {'stored': await self.engine.get_summary(sku),
                                     'syncedBy': 'change stream on inventory' if self.change_streams else 'inline (mock mode)'}
         return out
+
+    async def stock(self, skus: list[str], persona: dict) -> dict:
+        """Per-SKU availability from ATP for lists (family options, reorder list): the same source as the buy box.
+        `promisable` = some online location can promise at least one unit. Counts only for personas who may see them."""
+        if not self.enabled or not self.allowed(persona) or not skus:
+            return {}
+        counts = self._counts_visible(persona)
+        total: dict[str, int] = {s: 0 for s in skus}
+        for d in (await self.engine.get_inventory(list(dict.fromkeys(skus))))['items']:
+            loc = location_by_id(self.profile, d['locationId']) or {}
+            if loc.get('shipFrom') or loc.get('pickup'):
+                total[d['sku']] = total.get(d['sku'], 0) + d['atp']
+        return {s: {'band': band(self.profile, n), 'promisable': n > 0, **({'atp': n} if counts else {})} for s, n in total.items()}
 
     async def badges(self, skus: list[str], persona: dict) -> dict:
         """Delivery signals for a page of result cards: one indexed $in query over the visible SKUs."""
@@ -406,17 +458,20 @@ class AtpService:
         loc = location_by_id(self.profile, location_id)
         if not loc or qty < 1:
             return {'ok': False, 'message': 'Unknown location or quantity.'}
-        slot = self._slot(loc, self.now())
+        now = self.now()
+        inv = {d['locationId']: d for d in (await self.engine.get_inventory([sku]))['items']}
+        slot, day = await self.pickup_slot(loc, inv.get(location_id), now) if loc.get('pickup') else (None, None)
         hold = self._hold(sku, location_id, qty, slot)
         r = await self.engine.reserve(sku, location_id, qty, slot, hold)
         if not r.get('doc'):
-            why = {'stock': 'no longer available — another order got there first', 'capacity': "today's pickup slots are full"}[r['failed']]
+            why = {'stock': 'no longer available — another order got there first',
+                   'capacity': f"{slots_of(day, now.date())} pickup slots are full"}[r['failed']]
             return {'ok': False, 'message': f"Could not reserve {qty} at {loc['name']}: {why}.", 'reason': r['failed']}
         d, slots = r['doc'], r.get('slot')
         local_exp = hold['expiresAt'].astimezone(self.now().tzinfo)
         return {'ok': True,
                 'message': (f"Reserved {qty} at {loc['name']}. ATP now {d['atp']}."
-                            + (f" Pickup slots today: {slots['used']}/{slots['limit']}." if slots else '')
+                            + (f" Pickup slots {day_word(day, now.date())}: {slots['used']}/{slots['limit']}." if slots else '')
                             + f" Hold expires at {local_exp:%H:%M} unless confirmed."),
                 'atp': d['atp'], 'inventory': d, 'slot': slots, 'hold': {'_id': hold['_id'], 'expiresAt': hold['expiresAt'].isoformat()},
                 'operation': r['operation'], 'search': await self._after_write(sku)}
