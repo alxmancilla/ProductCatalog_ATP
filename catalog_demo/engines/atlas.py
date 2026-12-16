@@ -10,11 +10,27 @@ from typing import Mapping
 from ..access import public_projection
 from ..atp import (CAPACITY_COLLECTION, RELEASES_COLLECTION, RESERVATIONS_COLLECTION, SUMMARY_FIELD as ATP_SUMMARY,
                    collection_name as atp_collection, release_update, reserve_update, sale_update, slot_update)
+from ..cart import CART_COLLECTION, ORDERS_COLLECTION, adjust_update, checkout_update, slot_adjust
 from ..families import FAMILIES_COLLECTION, family_key, refresh_families
 from ..pipelines import (INDEX, autocomplete_pipeline, category_counts_pipeline, facet_defs, family_best_variants_pipeline, family_pipeline,
                          identifier_query, intent_results_pipeline, keyword_pipeline, keyword_results_pipeline,
                          rank_fusion_pipeline, set_active_indexes, vector_pipeline)
 from ..vectors import vector_to_array
+
+
+class _Abort(Exception):
+    """Abort a transaction with a reason (and optionally the cart line that caused it)."""
+
+    def __init__(self, reason: str, line_id: str | None = None):
+        super().__init__(reason)
+        self.reason, self.line_id = reason, line_id
+
+
+def _release_marker(hold: dict, reason: str, now) -> dict:
+    """Marks a hold as handled, so the change stream's release (which inserts the same _id) becomes a no-op."""
+    from datetime import timedelta
+    return {'_id': hold['_id'], 'sku': hold['sku'], 'locationId': hold['locationId'], 'qty': hold['qty'], 'reason': reason,
+            'releasedAt': now, 'expiresAt': now + timedelta(days=7)}
 
 
 def db_name_for(profile: dict, env: Mapping[str, str]) -> str:
@@ -324,7 +340,8 @@ class AtlasEngine:
             return await session.with_transaction(txn, read_concern=ReadConcern('snapshot'),
                                                   write_concern=WriteConcern('majority'), read_preference=ReadPreference.PRIMARY)
 
-    async def reserve(self, sku: str, location_id: str, qty: int, slot: dict | None = None, hold: dict | None = None) -> dict:
+    async def reserve(self, sku: str, location_id: str, qty: int, slot: dict | None = None, hold: dict | None = None,
+                      cart: dict | None = None) -> dict:
         from pymongo import ReturnDocument
         from pymongo.errors import DuplicateKeyError
         flt, update = reserve_update(qty)
@@ -334,9 +351,14 @@ class AtlasEngine:
         if slot and qty > slot['limit']:
             return {'failed': 'capacity'}
         sflt, supd = slot_update(slot, qty) if slot else (None, None)
-
-        class _Abort(Exception):
-            pass
+        cflt = cupd = None
+        if cart:
+            # Bounded cart: the filter only matches while the cart has room; a full cart makes the upsert's insert collide
+            # on _id (duplicate key) — the same trick as the pickup slots.
+            base = {k: v for k, v in cart['base'].items() if k != '_id'}
+            cflt = {'_id': cart['_id'], f"items.{cart['maxItems'] - 1}": {'$exists': False}}
+            cupd = {'$push': {'items': cart['line']}, '$set': {'updatedAt': cart['line']['addedAt'], 'expiresAt': cart['expiresAt']},
+                    '$setOnInsert': base}
 
         async def txn(session):
             doc = await inv.find_one_and_update(flt, update, return_document=ReturnDocument.AFTER, session=session)
@@ -351,18 +373,26 @@ class AtlasEngine:
                                                                             session=session)
                 except DuplicateKeyError:
                     raise _Abort('capacity') from None
+            if cart:
+                try:
+                    await db[CART_COLLECTION].update_one(cflt, cupd, upsert=True, session=session)
+                except DuplicateKeyError:
+                    raise _Abort('cartFull') from None
             return doc, cap
 
-        # Stock, the hold and today's pickup slot change together or not at all.
+        # Stock, the hold, today's pickup slot (and the cart line) change together or not at all.
         try:
             doc, cap = await self._transaction(txn)
         except _Abort as e:
-            return {'failed': str(e)}
+            return {'failed': e.reason}
         ops = [{'findOneAndUpdate': {'collection': inv.name, 'filter': flt, 'update': update}}]
         if hold:
             ops.append({'insertOne': {'collection': RESERVATIONS_COLLECTION, 'document': {**hold, 'createdAt': '…', 'expiresAt': '…'}}})
         if slot:
             ops.append({'findOneAndUpdate': {'collection': CAPACITY_COLLECTION, 'filter': sflt, 'update': supd, 'upsert': True}})
+        if cart:
+            ops.append({'updateOne': {'collection': CART_COLLECTION, 'filter': cflt, 'update': {**cupd, '$push': {'items': {'lineId': cart['line']['lineId'], '…': '…'}}},
+                                      'upsert': True}})
         return {'doc': doc, 'slot': {'used': cap['used'], 'limit': cap['limit']} if cap else None, 'operation': {'transaction': ops}}
 
     async def get_holds(self, sku: str) -> list[dict]:
@@ -415,6 +445,122 @@ class AtlasEngine:
         db = await self._writer()
         doc = await db[atp_collection(self.profile)].find_one_and_update(flt, update, return_document=ReturnDocument.AFTER)
         return {'doc': doc, 'operation': {'findOneAndUpdate': {'filter': flt, 'update': update}}} if doc else {'failed': 'onHand'}
+
+    # ------------------------------------ cart & checkout ------------------------------------
+
+    async def get_cart(self, cart_id: str) -> dict | None:
+        db = await self._writer()
+        return await db[CART_COLLECTION].find_one({'_id': cart_id})
+
+    async def get_holds_by_ids(self, ids: list[str]) -> dict:
+        if not ids:
+            return {}
+        db = await self._writer()
+        return {h['_id']: h for h in await db[RESERVATIONS_COLLECTION].find({'_id': {'$in': ids}}).to_list()}
+
+    async def get_orders(self, account_id: str, limit: int = 5) -> list[dict]:
+        db = await self._writer()
+        return await db[ORDERS_COLLECTION].find({'accountId': account_id}).sort('placedAt', -1).limit(limit).to_list()
+
+    async def cart_adjust(self, cart_id: str, line: dict, delta: int, expires_at) -> dict:
+        """Change a cart line by `delta` units: hold, stock, pickup slot and cart line together, or nothing."""
+        from datetime import datetime, timezone
+        db = await self._writer()
+        now = datetime.now(timezone.utc)
+        hflt = {'_id': line['holdId'], 'expiresAt': {'$gt': now}}
+        hupd = {'$inc': {'qty': delta}, '$set': {'expiresAt': expires_at}}
+        iflt, iupd = adjust_update(delta)
+        iflt = {'_id': f"{line['locationId']}:{line['sku']}", **iflt}
+        sflt, supd = slot_adjust(line['slotId'], int(line['slotLimit']), delta) if line.get('slotId') else (None, None)
+        cflt, cupd = {'_id': cart_id, 'items.lineId': line['lineId']}, {'$inc': {'items.$.qty': delta}, '$set': {'updatedAt': now}}
+
+        async def txn(session):
+            if (await db[RESERVATIONS_COLLECTION].update_one(hflt, hupd, session=session)).matched_count != 1:
+                raise _Abort('expired')
+            if not await db[atp_collection(self.profile)].find_one_and_update(iflt, iupd, session=session):
+                raise _Abort('stock')
+            if sflt and (await db[CAPACITY_COLLECTION].update_one(sflt, supd, session=session)).matched_count != 1:
+                raise _Abort('capacity')
+            await db[CART_COLLECTION].update_one(cflt, cupd, session=session)
+
+        try:
+            await self._transaction(txn)
+        except _Abort as e:
+            return {'ok': False, 'failed': e.reason}
+        ops = [{'updateOne': {'collection': RESERVATIONS_COLLECTION, 'filter': {**hflt, 'expiresAt': {'$gt': '$$NOW'}}, 'update': {**hupd, '$set': {'expiresAt': '…'}}}},
+               {'findOneAndUpdate': {'collection': atp_collection(self.profile), 'filter': iflt, 'update': iupd}},
+               *([{'updateOne': {'collection': CAPACITY_COLLECTION, 'filter': sflt, 'update': supd}}] if sflt else []),
+               {'updateOne': {'collection': CART_COLLECTION, 'filter': cflt, 'update': {**cupd, '$set': {'updatedAt': '…'}}}}]
+        return {'ok': True, 'operation': {'transaction': ops}}
+
+    async def cart_remove(self, cart_id: str, line: dict) -> dict:
+        """Remove a line and give its units back now. The release marker makes the change stream's later release a no-op."""
+        from datetime import datetime, timezone
+        db = await self._writer()
+        now = datetime.now(timezone.utc)
+
+        async def txn(session):
+            released = False
+            hold = await db[RESERVATIONS_COLLECTION].find_one({'_id': line['holdId']}, session=session)
+            if hold:
+                if not await db[RELEASES_COLLECTION].find_one({'_id': hold['_id']}, session=session):
+                    await db[RELEASES_COLLECTION].insert_one(_release_marker(hold, 'removed from cart', now), session=session)
+                    await db[atp_collection(self.profile)].update_one({'_id': f"{hold['locationId']}:{hold['sku']}"},
+                                                                      release_update(hold['qty']), session=session)
+                    if hold.get('slotId'):
+                        await db[CAPACITY_COLLECTION].update_one({'_id': hold['slotId'], 'used': {'$gte': hold['qty']}},
+                                                                 {'$inc': {'used': -hold['qty']}}, session=session)
+                    released = True
+                await db[RESERVATIONS_COLLECTION].delete_one({'_id': hold['_id']}, session=session)
+            await db[CART_COLLECTION].update_one({'_id': cart_id}, {'$pull': {'items': {'lineId': line['lineId']}}, '$set': {'updatedAt': now}},
+                                                 session=session)
+            return released
+
+        released = await self._transaction(txn)
+        ops = [{'insertOne': {'collection': RELEASES_COLLECTION, 'document': {'_id': line['holdId'], 'reason': 'removed from cart'}}},
+               {'updateOne': {'collection': atp_collection(self.profile), 'filter': {'_id': f"{line['locationId']}:{line['sku']}"},
+                              'update': release_update(line['qty'])}},
+               {'deleteOne': {'collection': RESERVATIONS_COLLECTION, 'filter': {'_id': line['holdId']}}},
+               {'updateOne': {'collection': CART_COLLECTION, 'filter': {'_id': cart_id}, 'update': {'$pull': {'items': {'lineId': line['lineId']}}}}}]
+        return {'released': released, 'operation': {'transaction': ops if released else ops[2:]}}
+
+    async def checkout(self, cart_id: str, lines: list[dict], order: dict, now) -> dict:
+        """One transaction: every hold still valid → held units become sales → order written → cart deleted."""
+        from pymongo.errors import DuplicateKeyError
+        db = await self._writer()
+        inv = db[atp_collection(self.profile)]
+
+        async def txn(session):
+            for x in lines:
+                hold = await db[RESERVATIONS_COLLECTION].find_one({'_id': x['holdId'], 'expiresAt': {'$gt': now}}, session=session)
+                if not hold:
+                    raise _Abort('expired', x['lineId'])
+                flt, upd = checkout_update(hold['qty'])
+                if not await inv.find_one_and_update({'_id': f"{x['locationId']}:{x['sku']}", **flt}, upd, session=session):
+                    raise _Abort('stock', x['lineId'])
+                try:  # the hold is consumed, not released: mark it so the change stream on the delete below does nothing
+                    await db[RELEASES_COLLECTION].insert_one(_release_marker(hold, 'checkout', now), session=session)
+                except DuplicateKeyError:
+                    raise _Abort('expired', x['lineId']) from None
+                await db[RESERVATIONS_COLLECTION].delete_one({'_id': hold['_id']}, session=session)
+            await db[ORDERS_COLLECTION].insert_one(order, session=session)
+            await db[CART_COLLECTION].delete_one({'_id': cart_id}, session=session)
+
+        try:
+            await self._transaction(txn)
+        except _Abort as e:
+            return {'ok': False, 'failed': e.reason, 'lineId': e.line_id}
+        ops = []
+        for x in lines:
+            flt, upd = checkout_update(x['qty'])
+            ops += [{'findOne': {'collection': RESERVATIONS_COLLECTION, 'filter': {'_id': x['holdId'], 'expiresAt': {'$gt': '$$NOW'}}}},
+                    {'findOneAndUpdate': {'collection': atp_collection(self.profile), 'filter': {'_id': f"{x['locationId']}:{x['sku']}", **flt},
+                                          'update': upd}},
+                    {'insertOne': {'collection': RELEASES_COLLECTION, 'document': {'_id': x['holdId'], 'reason': 'checkout'}}},
+                    {'deleteOne': {'collection': RESERVATIONS_COLLECTION, 'filter': {'_id': x['holdId']}}}]
+        ops += [{'insertOne': {'collection': ORDERS_COLLECTION, 'document': {'_id': order['_id'], '…': '…'}}},
+                {'deleteOne': {'collection': CART_COLLECTION, 'filter': {'_id': cart_id}}}]
+        return {'ok': True, 'operation': {'transaction': ops}}
 
     async def get_capacity(self, ids: list[str]) -> dict:
         return {d['_id']: d for d in await self.db[CAPACITY_COLLECTION].find({'_id': {'$in': ids}}).to_list()}

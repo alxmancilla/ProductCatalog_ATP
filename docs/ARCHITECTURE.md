@@ -20,6 +20,8 @@ flowchart LR
     subgraph ATLAS["MongoDB Atlas (one cluster)"]
         PROD[("products<br/>public content + embeddingText")]
         OFF[("offers<br/>accountId + sku · restricted")]
+        INV[("inventory · reservations<br/>ATP + holds (TTL)")]
+        CART[("carts · orders<br/>bounded cart · checkout")]
         LISTS[("account_lists<br/>reorder history")]
         SYN[("synonyms")]
         META[("catalog_meta<br/>activeIndexes pointer")]
@@ -32,6 +34,7 @@ flowchart LR
         EXP["experience.py<br/>Smart search router"]
         SVC["catalog.py<br/>search · hybrid · family"]
         RAG["rag.py<br/>grounded answers"]
+        CRT["cart.py + atp.py<br/>hold on add · sell on checkout"]
     end
 
     subgraph EXT["External AI services"]
@@ -57,6 +60,8 @@ flowchart LR
     SVC --> FTS & VEC
     SVC -- "entitled roles only" --> OFF
     SVC --> LISTS
+    ID --> CRT
+    CRT -- "add / checkout (transactions)" --> INV & CART
     SVC -.-> RR
     RAG -.-> LLM
     PROF -.-> SEED & IDX & APP & UI
@@ -104,5 +109,6 @@ Notes:
 - Reranking is on by default for *Describe it* and *Ask*, off for Smart search (`RERANK_SMART`). The presenter-only *Voyage AI* tab (`GET /api/voyage`) runs one `$vectorSearch` (3× candidates) and returns both the first-stage and the reranked order, plus the active embedding model, vector index type (`vector` / `autoEmbed`) and rerank model.
 - Fuzzy matching (`FUZZY` in `pipelines.py`: `maxEdits 1`, `prefixLength 1`) applies to the lexical `text` clause on `name`/`description` and to autocomplete; identifier lookups are always exact.
 - Keyword search and browse read the derived `product_families` collection; vector search, hybrid retrieval, autocomplete and identifier lookups read `products`. A product written outside `seed.py` / `sap_sync.py` (e.g. the live insert in `docs/live-insert/`) is found by meaning and SKU straight away, and by keyword search after `scripts/build_families.py`.
+- Cart and checkout (`cart.py`) run as multi-document transactions on the inventory writer: add = conditional reservation + hold + slot + cart line; checkout = every hold still valid → held units become sales → order inserted → cart deleted. Expired holds are deleted by a TTL index and released by the change stream on `reservations`; remove and checkout write a release marker first, so that path can't release the units twice.
 - The Explain layer (`public/learn.js`) adds no API calls: lesson cards come from the profile (`discoveryExamples`, `rag.exampleQuestions`), and the "What just happened" steps are derived in the browser from each response's `strategy`, `debug`, `access` and timings.
 - For the migration view (SAP → Cosmos DB → Elasticsearch today vs. one Atlas catalog), see `docs/SAP_AND_RAG.md` §1.

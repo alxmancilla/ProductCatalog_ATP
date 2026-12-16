@@ -932,8 +932,46 @@
     "exactVectorThreshold": 0.05
   },
   "ordering": {
-    "enabled": false,
+    "enabled": true,
     "label": "Add to order",
-    "disabledReason": "Ordering happens in the Masters online store or via EDI — outside this catalog demo."
+    "cartLabel": "Order",
+    "checkoutLabel": "Submit order",
+    "disabledReason": "Ordering is available to verified wholesale accounts (also via EDI).",
+    "note": "Demo order: no invoicing, EDI 850/855 or DEA checks. Submitting turns the held units into a sale.",
+    "maxLines": 50,
+    "cartTtlHours": 72,
+    "orderPrefix": "MP"
+  },
+  "fulfillment": {
+    "collection": "inventory",
+    "requiresAccount": true,
+    "shipLabel": "Delivery",
+    "lowStockThreshold": 10,
+    "timezone": "America/New_York",
+    "holdMinutes": 30,
+    "locations": [
+      {
+        "id": "CMH",
+        "name": "Columbus DC",
+        "type": "warehouse",
+        "onlineEnabled": true,
+        "pickup": false,
+        "shipFrom": true,
+        "safetyStock": 2,
+        "transitDays": [1, 2],
+        "shipCutoff": "17:00"
+      },
+      {
+        "id": "RNO",
+        "name": "Reno DC",
+        "type": "warehouse",
+        "onlineEnabled": true,
+        "pickup": false,
+        "shipFrom": true,
+        "safetyStock": 2,
+        "transitDays": [2, 3],
+        "shipCutoff": "15:00"
+      }
+    ]
   }
 }

@@ -5,7 +5,7 @@
 > 2. Type `large bulk bottles for high-volume counting`. Click the **Narrow down → Package type: Bottle** chip. "The box understood a description, and the suggestions turn words into exact filters."
 > 3. Type `4100001` (SAP number without zeros). It jumps straight to the item.
 > 4. Ask `Do you carry atorvastatin in bulk bottles, and in what counts?`. You get an answer with SKU citations.
-> 5. Switch to **Riverbend**: prices and availability, the **Reorder list** in the header, the disabled *Add to order* with its explanation, and *In stock in other options*.
+> 5. Switch to **Riverbend**: prices, delivery dates from the distribution centres, the **Reorder list** in the header, *In stock in other options*, and **Add to order** (it holds stock; **Submit order** sells it).
 > 6. Turn **Presenter mode on**: routing label, ENN/ANN plan, timings, technical tabs, Under the hood.
 >
 > The detailed beats below still apply in Presenter mode.
@@ -84,6 +84,19 @@ For a pure storefront look, leave Presenter mode off (beats 1–5 of the shopper
   - → *Tech:* separate collection because the owner, update rate and access boundary differ. Unique index `{accountId, sku}`; in Atlas mode, separate least-privilege database users so the boundary is enforced by the database. **What just happened** → last step names the role and what was (or wasn't) joined.
 - **Takeaway:** "Restricted data isn't hidden in the browser: it's never sent."
 
+### 5b. Place an order (optional, +1:30)
+
+- **Problem:** "A buyer reorders 12 boxes. The stock must be theirs from the moment they add it, and only leave the shelf when they submit."
+- **Show:**
+  1. As **Riverbend**, open *Atorvastatin calcium 10 mg*. The buy box: *Delivery — arrives Thu–Fri* from the **Columbus DC** (1–2 days, cut-off 17:00 ET) or Reno (2–3 days).
+  2. Qty 12, **Add to order**. In the ATP table (presenter): Columbus *Reserved* +12, ATP −12, a hold that expires in 30 minutes.
+  3. **Reorder list** → **Add** on two lines: each adds the last ordered quantity.
+  4. Header **Order (n)**: lines, holds counting down, totals at Riverbend's prices. Switch to **Summit**: an empty order, because carts are per account. Switch back.
+  5. **Submit order**: order number, lines, promise per line. Columbus *On hand* −12, *Reserved* back.
+- **Explain:** "Adding holds the stock in one transaction; submitting turns held units into a sale and writes the order in another. If a hold expired in between, the whole order is refused and nothing changes. Public visitors and Harbor Lane don't even see stock levels: availability is restricted data here."
+  - → *Tech:* `fulfillment.requiresAccount: true` gates `/api/availability` and the card dates; `carts` (bounded, TTL 72 h) and `orders` are validated collections; checkout is one multi-document transaction across `reservations`, `inventory`, `reservation_releases`, `orders` and `carts`.
+- **Takeaway:** "The same catalog, the same stock rules, from search to a submitted order."
+
 ## 6. Category-specific detail page (4:40–5:20)
 
 - **Problem:** "Each product type needs its own detail page, from one data model."
@@ -119,4 +132,4 @@ For a pure storefront look, leave Presenter mode off (beats 1–5 of the shopper
 ## 8. Close: demo vs production (6:10–6:40)
 
 - "What's real here: the data model, the index and query patterns, and the server-side shaping."
-- "What still needs a customer-specific design: syncing from ERP, PIM, and pricing (for example, change streams or CDC into projections); identity and license verification; pricing and inventory rules; embedding refresh and model choice; ordering and EDI; operational SLOs, security reviews, and relevance tuning with real queries."
+- "What still needs a customer-specific design: syncing from ERP, PIM, and pricing (for example, change streams or CDC into projections); identity and license verification; pricing and inventory rules; embedding refresh and model choice; payment, invoicing and EDI; operational SLOs, security reviews, and relevance tuning with real queries."

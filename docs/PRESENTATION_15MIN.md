@@ -67,7 +67,7 @@ Measured on Atlas with 700 synthetic SKUs, Nov 2026:
 - License verification (state/DEA) mapped to buyer roles.
 - Contract and GPO pricing rules.
 - Relevance tuning on real logs, and capacity sizing.
-- Out of scope: checkout, EDI and clinical decision support.
+- Out of scope: payment, invoicing, EDI and clinical decision support (the demo's order step only holds stock and turns it into a sale).
 
 ## Slide 7 — Next steps (1:00)
 

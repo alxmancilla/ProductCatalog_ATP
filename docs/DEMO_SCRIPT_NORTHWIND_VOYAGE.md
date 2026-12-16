@@ -3,9 +3,9 @@
 > **Story:** one outdoor catalog on Atlas, and everything a shopper needs before checkout.
 > 1. **Find it**: Atlas Search for exact words, typos and SKUs; Vector Search with **Voyage AI** embeddings for intent; the **Voyage AI reranker** for precision; **Automated Embedding** created live.
 > 2. **Ask about it**: grounded answers with SKU citations (RAG with Claude).
-> 3. **Get it**: **available to promise**: pickup today, delivery dates with cut-offs, store pickup capacity, and no overselling.
+> 3. **Get it**: **available to promise**: pickup today, delivery dates with cut-offs, store pickup capacity, and no overselling; then a **cart and checkout** that holds stock on add and sells it in one transaction.
 >
-> Short on time (≈6 min)? Do beats 1, 2, 3, 4 and 7, and skip 5, 5b, 6 and 8.
+> Short on time (≈6 min)? Do beats 1, 2, 3, 4 and 7b, and skip 5, 5b, 6, 7 and 8.
 
 ## How to use this script
 
@@ -31,7 +31,7 @@ If you'd rather talk over a clean screen, untick **Explain**; everything else st
 
 ```
 words (1) → words fail on intent (2) → meaning (3) → meaning blurs details (4) → precision
-      → no embedding pipeline to run (5) → answers, not lists (6) → a promise the store can keep (7)
+      → no embedding pipeline to run (5) → answers, not lists (6) → a promise the store can keep (7) → a cart that can't oversell (7b)
 ```
 
 ## Setup (do this 15 minutes before)
@@ -165,17 +165,32 @@ words (1) → words fail on intent (2) → meaning (3) → meaning blurs details
 - → *Tech:* `inventory` (one document per location × SKU, validator rejects negative stock); reservation = `findOneAndUpdate({_id, atp: {$gte: qty}}, {$inc: {reserved: qty, atp: -qty}})`; stock + slot in a transaction with `readConcern: snapshot`, `writeConcern: majority`; `reservations` with a TTL index and `changeStreamPreAndPostImages`; idempotent release via `reservation_releases` keyed by the hold `_id`.
 - **Takeaway:** "Atomic reservations, cut-offs and capacity: promises the store can keep, on the same database as the catalog."
 
+## 7b. Cart and checkout: hold, then sell (≈2.5 min)
+
+*Persona **Alex**. Presenter mode and Explain on. Run **Reset this SKU** on the products you'll use.*
+
+- **Problem:** "Two shoppers want the last tent. If *add to cart* only remembers the item, both reach checkout and one is disappointed. If it sells the item, abandoned carts lock stock away for ever."
+- **Show and explain:**
+  1. **Add.** Open a tent, Qty 2, **Ship to home**, **Add to cart**. Then look at the ATP table: *Reserved* +2, ATP −2, a hold listed, on hand unchanged. "One transaction: the conditional reservation, a hold that expires in 15 minutes, and the line pushed into my cart document. Nothing is sold yet." Open **MongoDB operation** under the message: three writes in one transaction (inventory, hold, cart).
+  2. **The cart.** Click 🛒 **Cart**. The countdown per line is the hold. Add a second product with **Pick up at Boulder**: "Pickup lines also take one of today's pickup slots, in the same transaction."
+  3. **Change quantity.** Press **+** until it's refused: "Not enough units left to hold: refused, and nothing changed." Press **−**: the unit goes back at once.
+  4. **Walk away.** **Let holds expire now**, then **Place order**: refused, no order, the other line still held. "A transaction is all or nothing. On Atlas the TTL index deletes the expired hold within about a minute and the change stream gives the units back." Click **Add again**.
+  5. **Checkout.** **Place order**: the confirmation shows the order number and each line's promise. Back on the product: *On hand* −2, *Reserved* back, ATP unchanged. "Held units became a sale: they left the shelf and the reservation together. The order was written and the cart deleted, in one transaction. A marker makes sure the change stream can't give sold units back."
+  6. Optional: **Race** on a product's last units from two browser windows with **Add to cart**: one gets them, the other is refused.
+- → *Tech:* `carts` (one per account, `items` capped by `$jsonSchema maxItems` and by the upsert filter, TTL on `expiresAt`), `orders` (validator, `{accountId, placedAt}` index), holds in `reservations` with `cartId`, checkout = `findOne` hold (not expired) → update pipeline `onHand −qty, reserved −qty` → insert marker → delete hold, for every line → insert order → delete cart.
+- **Takeaway:** "Hold on add, sell on checkout, release on expiry: each step is one atomic write, so the cart can't oversell."
+
 ## 8. Under the hood (optional, ≈1 min)
 
 - **Problem:** "Is this real, or slideware?"
 - **Show:** **Under the hood** → *Product document* (`availability.pickupStores`, `embeddingText`), *Atlas Search index*, *Vector Search index* (`availability.pickupStores` filter), *Last query* (the exact `$search` / `$vectorSearch` / `$rankFusion` pipeline). The caption above each tab says what it is. `GET /api/status` → `changeStreamStats`: inventory events seen, summaries rewritten, holds released.
-- **Explain:** "Collections: `products` and `product_families` for discovery, `inventory` (one document per store × SKU, with a validator that rejects negative stock), `pickup_capacity` (one document per store per day, TTL), `reservations` (holds, TTL + change-stream pre-images), `reservation_releases` (makes releases idempotent), `offers` for member prices. Every definition is generated from the retailer profile."
+- **Explain:** "Collections: `products` and `product_families` for discovery, `inventory` (one document per store × SKU, with a validator that rejects negative stock), `pickup_capacity` (one document per store per day, TTL), `reservations` (holds, TTL + change-stream pre-images), `reservation_releases` (makes releases idempotent), `carts` (one bounded cart per account, TTL) and `orders`, `offers` for member prices. Every definition is generated from the retailer profile."
 - **Takeaway:** "Everything you saw is a standard MongoDB query you can read and copy."
 
 ## 9. Close (≈30 s)
 
-- **Recap the arc:** "Lexical search for exact words and SKUs, Voyage AI embeddings for intent, the Voyage reranker for precision, Automated Embedding to drop the embedding pipeline, grounded answers, and promises the store can keep: atomic reservations, cut-offs and capacity. All on one Atlas cluster, with one set of filters."
-- **What this is not:** an order management system. No routing after checkout, carrier data or customer-chosen delivery dates. "This is the data foundation one runs on."
+- **Recap the arc:** "Lexical search for exact words and SKUs, Voyage AI embeddings for intent, the Voyage reranker for precision, Automated Embedding to drop the embedding pipeline, grounded answers, promises the store can keep (atomic reservations, cut-offs and capacity) and a cart that holds stock and sells it in one transaction. All on one Atlas cluster, with one set of filters."
+- **What this is not:** an order management system. No payment, routing after checkout, carrier data or customer-chosen delivery dates. "This is the data foundation one runs on."
 
 ## Questions the audience usually asks
 
@@ -183,6 +198,8 @@ words (1) → words fail on intent (2) → meaning (3) → meaning blurs details
 |---|---|---|
 | "Why not only vector search?" | It can't do exact SKUs, typo-tolerant names or exact filters reliably, and it's harder to explain. Smart search routes each query to the right kind. | Smart search lesson card; beat 2 |
 | "Does the reranker always help?" | No. It costs about 250 ms and can reorder in ways you don't want (`shoes for crossing rivers`). Measure per surface. | Beat 4; `scripts/eval_semantic.py` |
+| "What if the shopper never checks out?" | The hold expires (TTL index) and a change stream returns the units; the cart line shows *hold expired*. Abandoned carts themselves expire after 24 h. | Beat 7b step 4 |
+| "Can two shoppers both buy the last unit?" | No: adding to the cart is a conditional update inside a transaction; exactly one matches. Verified with three concurrent adds on Atlas. | Beat 7 Race, beat 7b step 6 |
 | "Can the LLM see prices?" | No. Prices and stock are never embedded and never sent to the model. | **What just happened** on Ask; *Last query* → prompt |
 | "What happens if the reranker is down?" | Results come back in first-stage order; search stays up. (An LLM failure is not handled gracefully yet: the Ask request returns an error.) | **What just happened** → "Reranker unavailable" step |
 | "How is this kept in sync with the ERP?" | Upserts from the source system; change streams keep derived data (search summary) in line. | `docs/SAP_AND_RAG.md` |

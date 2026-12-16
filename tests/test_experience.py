@@ -33,7 +33,7 @@ async def test_family_access_boundary_and_in_stock(ux):
     assert all(v['account']['price'] > 0 for v in buyer['variants'])
     by_sku = {v['sku']: v for v in buyer['variants']}
     assert all(by_sku[s]['account']['inventoryStatus'] == 'In stock' for s in buyer['inStockAlternatives'])
-    assert buyer['ordering']['enabled'] is False
+    assert buyer['ordering']['enabled'] is True and buyer['ordering']['label'] == 'Add to order'
 
 
 async def test_keyword_results_grouped_into_families(ux):

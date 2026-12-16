@@ -198,6 +198,72 @@ def build_reservations_json_schema(profile: dict) -> dict:
                 'createdAt': {'bsonType': 'date'},
                 'expiresAt': {'bsonType': 'date'},
                 'released': {'bsonType': 'string'},
+                'cartId': {'bsonType': 'string'},
+                'lineId': {'bsonType': 'string'},
+            },
+        },
+    }
+
+
+def build_cart_json_schema(profile: dict) -> dict:
+    """Validator for carts: one per account, a BOUNDED list of lines (maxItems), positive quantities, and an
+    `expiresAt` date for the TTL index that removes abandoned carts."""
+    locs = [x['id'] for x in (profile.get('fulfillment') or {}).get('locations') or []]
+    mx = int((profile.get('ordering') or {}).get('maxLines') or 20)
+    return {
+        '$jsonSchema': {
+            'bsonType': 'object',
+            'required': ['_id', 'accountId', 'items', 'updatedAt', 'expiresAt'],
+            'properties': {
+                '_id': {'bsonType': 'string', 'pattern': '^cart:'},
+                'schemaVersion': {'bsonType': 'int', 'minimum': 1},
+                'accountId': {'bsonType': 'string'},
+                'items': {
+                    'bsonType': 'array', 'maxItems': mx,
+                    'items': {
+                        'bsonType': 'object',
+                        'required': ['lineId', 'sku', 'qty', 'mode', 'locationId', 'holdId'],
+                        'properties': {
+                            'sku': {'bsonType': 'string', 'pattern': profile['catalog']['skuPattern']},
+                            'qty': {'bsonType': ['int', 'long'], 'minimum': 1},
+                            'mode': {'enum': ['pickup', 'ship']},
+                            'locationId': {'enum': locs} if locs else {'bsonType': 'string'},
+                            'holdId': {'bsonType': 'string'},
+                        },
+                    },
+                },
+                'updatedAt': {'bsonType': 'date'},
+                'expiresAt': {'bsonType': 'date'},
+            },
+        },
+    }
+
+
+def build_orders_json_schema(profile: dict) -> dict:
+    """Validator for orders: at least one line, positive quantities, non-negative prices."""
+    money = {'bsonType': ['double', 'int', 'long', 'decimal', 'null'], 'minimum': 0}
+    return {
+        '$jsonSchema': {
+            'bsonType': 'object',
+            'required': ['_id', 'accountId', 'status', 'lines', 'totals', 'placedAt'],
+            'properties': {
+                '_id': {'bsonType': 'string'},
+                'schemaVersion': {'bsonType': 'int', 'minimum': 1},
+                'accountId': {'bsonType': 'string'},
+                'status': {'enum': ['confirmed', 'cancelled']},
+                'lines': {
+                    'bsonType': 'array', 'minItems': 1,
+                    'items': {
+                        'bsonType': 'object',
+                        'required': ['sku', 'qty', 'locationId'],
+                        'properties': {
+                            'sku': {'bsonType': 'string', 'pattern': profile['catalog']['skuPattern']},
+                            'qty': {'bsonType': ['int', 'long'], 'minimum': 1},
+                            'unitPrice': money, 'lineTotal': money,
+                        },
+                    },
+                },
+                'placedAt': {'bsonType': 'date'},
             },
         },
     }

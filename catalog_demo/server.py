@@ -18,6 +18,7 @@ from fastapi.responses import Response
 
 from . import audit
 from .atp import AtpService
+from .cart import CART_PATHS, CartService
 from .catalog import CatalogService, create_catalog_service
 from .env import PUBLIC_DIR, load_env_file
 from .experience import Experience, create_experience
@@ -41,6 +42,7 @@ class Context:
     atp: AtpService
     inventory_simulation: bool = True
     watcher: object | None = None
+    cart: CartService | None = None
 
 
 async def create_context(env: Mapping[str, str] | None = None, jwks_client=None) -> Context:
@@ -63,8 +65,12 @@ async def create_context(env: Mapping[str, str] | None = None, jwks_client=None)
     if atp.enabled and svc.mode == 'atlas' and (env.get('CHANGE_STREAMS') or 'on').lower() not in ('off', 'false', '0'):
         from .watchers import ChangeStreamWatcher
         watcher = await ChangeStreamWatcher(atp, svc.engine).start()
-    svc.set_status(atp={'enabled': atp.enabled, 'simulation': simulation, 'changeStreams': bool(watcher)})
-    return Context(profile, svc, rag, ux, allowed, identity, atp, simulation, watcher)
+    # Cart and checkout (profile `ordering.enabled` + a fulfillment section). CART=off disables the write endpoints.
+    cart = CartService(profile, svc.engine, atp)
+    cart_on = cart.enabled and (env.get('CART') or 'on').lower() not in ('off', 'false', '0')
+    svc.set_status(atp={'enabled': atp.enabled, 'simulation': simulation, 'changeStreams': bool(watcher)},
+                   cart={'enabled': cart_on, 'holdMinutes': atp.hold_minutes() if cart_on else None})
+    return Context(profile, svc, rag, ux, allowed, identity, atp, simulation, watcher, cart if cart_on else None)
 
 
 def send(code: int, body) -> Response:
@@ -114,10 +120,13 @@ def build_app(ctx: Context | None = None, env: Mapping[str, str] | None = None) 
 
     @app.middleware('http')
     async def guard(request: Request, call_next):
-        # Read-only API, with one exception: the presenter's inventory simulation (INVENTORY_SIMULATION=off disables it).
-        simulated_write = (request.method == 'POST' and request.url.path in SIMULATION_PATHS
-                           and getattr(request.app.state.ctx, 'inventory_simulation', False))
-        if request.method != 'GET' and not simulated_write:
+        # Read-only API, with two exceptions: the presenter's inventory simulation (INVENTORY_SIMULATION=off disables it)
+        # and the cart / checkout endpoints (CART=off disables them).
+        state = request.app.state.ctx
+        allowed_write = request.method == 'POST' and (
+            (request.url.path in SIMULATION_PATHS and getattr(state, 'inventory_simulation', False))
+            or (request.url.path in CART_PATHS and getattr(state, 'cart', None) is not None))
+        if request.method != 'GET' and not allowed_write:
             return send(405, {'error': 'Read-only demo API'})
         audit_token = audit.begin(request.url.path)
         try:
@@ -248,6 +257,58 @@ def build_app(ctx: Context | None = None, env: Mapping[str, str] | None = None) 
     async def inventory_reset(request: Request):
         r = await c(request).atp.reset(_sim_args(request)[0])
         return send(200 if r['ok'] else 404, r)
+
+    def _cart(request: Request) -> CartService | None:
+        return c(request).cart
+
+    def _cart_status(r: dict) -> int:
+        return 200 if r.get('ok') else 403 if r.get('reason') == 'account' else 400 if r.get('reason') == 'input' else 409
+
+    def _qty(request: Request) -> int:
+        try:
+            return int(request.query_params.get('qty') or 1)
+        except ValueError:
+            return 0
+
+    @app.get('/api/cart')
+    async def cart_get(request: Request):
+        cart = _cart(request)
+        if not cart:
+            return send(404, {'error': 'Cart is not enabled for this profile'})
+        r = await cart.get(await persona(request))
+        if c(request).identity.mode == 'oidc':
+            r.pop('debug', None)
+        return send(200 if r.get('ok') else 403, r)
+
+    @app.get('/api/orders')
+    async def orders_get(request: Request):
+        cart = _cart(request)
+        if not cart:
+            return send(404, {'error': 'Cart is not enabled for this profile'})
+        r = await cart.orders(await persona(request))
+        return send(200 if r.get('ok') else 403, r)
+
+    @app.post('/api/cart/add')
+    async def cart_add(request: Request):
+        qp = request.query_params
+        r = await _cart(request).add(await persona(request), (qp.get('sku') or '').strip().upper(), _qty(request),
+                                     (qp.get('mode') or 'ship').strip().lower(), (qp.get('location') or '').strip().upper() or None)
+        return send(_cart_status(r), r)
+
+    @app.post('/api/cart/update')
+    async def cart_update(request: Request):
+        r = await _cart(request).update(await persona(request), request.query_params.get('line') or '', _qty(request))
+        return send(_cart_status(r), r)
+
+    @app.post('/api/cart/remove')
+    async def cart_remove(request: Request):
+        r = await _cart(request).remove(await persona(request), request.query_params.get('line') or '')
+        return send(_cart_status(r), r)
+
+    @app.post('/api/cart/checkout')
+    async def cart_checkout(request: Request):
+        r = await _cart(request).checkout(await persona(request))
+        return send(_cart_status(r), r)
 
     @app.get('/api/{rest:path}')
     async def unknown(rest: str):

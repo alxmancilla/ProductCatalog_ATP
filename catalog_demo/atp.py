@@ -126,17 +126,22 @@ def _countdown(delta: timedelta) -> str:
     return f'{mins // 60} h {mins % 60} min' if mins >= 60 else f'{mins} min'
 
 
-def ship_window(loc: dict, now: datetime) -> dict:
-    """Ship-to-home dates from one location: orders before the cut-off ship today (business days only)."""
+def ship_window(loc: dict, now: datetime, label: str = 'Ship to home') -> dict:
+    """Delivery dates from one location: orders before the cut-off ship today (business days only)."""
     lo, hi = loc.get('transitDays') or [3, 5]
     cut = _cutoff(now, loc.get('shipCutoff'))
     ships_today = now.weekday() < 5 and (cut is None or now < cut)
     ship_date = now.date() if ships_today else _business_days(now.date(), 1)
     a, b = _business_days(ship_date, lo), _business_days(ship_date, hi)
-    return {'from': loc['name'], 'shipDate': ship_date.isoformat(), 'earliest': a.isoformat(), 'latest': b.isoformat(),
+    return {'from': loc['name'], 'locationId': loc['id'], 'shipDate': ship_date.isoformat(), 'earliest': a.isoformat(), 'latest': b.isoformat(),
             'orderWithin': _countdown(cut - now) if ships_today and cut else None,
-            'label': f'Ship to home — arrives {_fmt_day(a)}–{_fmt_day(b)}',
+            'label': f'{label} — arrives {_fmt_day(a)}–{_fmt_day(b)}',
             'cardLabel': f'Arrives {_fmt_day(a)}'}
+
+
+def ship_label(profile: dict) -> str:
+    """How delivery is worded for this retailer ("Ship to home" for a store, "Delivery" for a wholesaler)."""
+    return (fulfillment(profile) or {}).get('shipLabel') or 'Ship to home'
 
 
 def capacity_id(loc_id: str, day: date) -> str:
@@ -179,10 +184,12 @@ def promise(profile: dict, inv: list[dict], persona: dict, show_counts: bool, no
                        **({'atp': d['atp'], 'slots': pw['slots']} if show_counts else {})})
     stores.sort(key=lambda s: (not s['home'], s['pickup'] is None, s['pickup'] == 'tomorrow', s['name']))
     ship_from = [loc for loc in locations(profile) if loc.get('shipFrom') and by_loc.get(loc['id'], {}).get('atp', 0) > 0]
-    windows = sorted((ship_window(loc, now) for loc in ship_from), key=lambda w: (w['earliest'], w['latest']))
+    windows = sorted((ship_window(loc, now, ship_label(profile)) for loc in ship_from), key=lambda w: (w['earliest'], w['latest']))
     ship = windows[0] if windows else None
     home_store = next((s for s in stores if s['home']), None)
-    if home_store and home_store['pickup'] == 'today':
+    if not any(loc.get('pickup') for loc in locations(profile)):
+        pickup_label = None  # delivery-only retailer (e.g. a wholesaler's distribution centres)
+    elif home_store and home_store['pickup'] == 'today':
         detail = f"{home_store['atp']} available" if show_counts else home_store['band'].lower()
         pickup_label = f"Pickup today at {home_store['name']} — {detail}" + (
             f" · order within {home_store['orderWithin']}" if home_store['orderWithin'] else '')
@@ -195,8 +202,10 @@ def promise(profile: dict, inv: list[dict], persona: dict, show_counts: bool, no
         today = [s['name'] for s in stores if s['pickup'] == 'today']
         pickup_label = (f"Pickup today at {', '.join(today[:3])}" if today
                         else 'Pickup tomorrow' if any(s['pickup'] for s in stores) else 'Not available for pickup')
-    ship_label = ship['label'] + (f" · order within {ship['orderWithin']}" if ship and ship['orderWithin'] else '') if ship else 'Not available to ship'
-    return {'stores': stores, 'pickupLabel': pickup_label, 'ship': ship, 'shipLabel': ship_label, 'asOf': now.isoformat()}
+    lbl = ship_label(profile)
+    unavailable = 'Not available to ship' if lbl == 'Ship to home' else f'Not available for {lbl.lower()}'
+    ship_label_ = ship['label'] + (f" · order within {ship['orderWithin']}" if ship and ship['orderWithin'] else '') if ship else unavailable
+    return {'stores': stores, 'pickupLabel': pickup_label, 'ship': ship, 'shipLabel': ship_label_, 'asOf': now.isoformat()}
 
 
 def card_badges(profile: dict, inv_by_sku: dict[str, list[dict]], persona: dict, now: datetime | None = None,
@@ -207,7 +216,8 @@ def card_badges(profile: dict, inv_by_sku: dict[str, list[dict]], persona: dict,
     out = {}
     for sku, inv in inv_by_sku.items():
         by_loc = {d['locationId']: d for d in inv}
-        ships = [ship_window(loc, now) for loc in locations(profile) if loc.get('shipFrom') and by_loc.get(loc['id'], {}).get('atp', 0) > 0]
+        ships = [ship_window(loc, now, ship_label(profile)) for loc in locations(profile)
+                 if loc.get('shipFrom') and by_loc.get(loc['id'], {}).get('atp', 0) > 0]
         first = min(ships, key=lambda w: w['earliest']) if ships else None
         pw = pickup_window(home, by_loc.get(home['id']), now, capacity) if home and home.get('pickup') else None
         out[sku] = {'delivery': first['cardLabel'] if first else None, 'earliest': first['earliest'] if first else None,
@@ -308,6 +318,10 @@ class AtpService:
     def _counts_visible(self, persona: dict) -> bool:
         return bool((self.profile['roles'].get(persona['role']) or {}).get('accountFields'))
 
+    def allowed(self, persona: dict) -> bool:
+        """`fulfillment.requiresAccount`: availability is restricted data for this retailer (e.g. wholesale stock levels)."""
+        return not (fulfillment(self.profile) or {}).get('requiresAccount') or self._counts_visible(persona)
+
     def _slot(self, loc: dict, now: datetime) -> dict | None:
         """Today's pickup-capacity document for a store (None if the store has no capacity limit)."""
         if not (loc.get('pickup') and loc.get('pickupCapacity')):
@@ -322,6 +336,8 @@ class AtpService:
         return await self.engine.get_capacity(ids) if ids else {}
 
     async def availability(self, sku: str, persona: dict) -> dict | None:
+        if not self.allowed(persona):
+            return {'sku': sku, 'gated': True, 'note': 'Availability and delivery dates are shown to verified accounts only.'}
         r = await self.engine.get_inventory([sku])
         inv = r['items']
         if not inv:
@@ -346,6 +362,8 @@ class AtpService:
     async def badges(self, skus: list[str], persona: dict) -> dict:
         """Delivery signals for a page of result cards: one indexed $in query over the visible SKUs."""
         skus = list(dict.fromkeys(skus))[:48]
+        if not self.allowed(persona):
+            return {'items': {}, 'gated': True}
         r = await self.engine.get_inventory(skus)
         by_sku: dict[str, list[dict]] = {}
         for d in r['items']:

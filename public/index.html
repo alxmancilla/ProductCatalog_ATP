@@ -18,6 +18,7 @@
     </div>
     <div class="top-actions">
       <button id="reorderBtn" class="ghost" type="button" hidden>↻ <span id="reorderLabel">Reorder list</span></button>
+      <button id="cartBtn" class="ghost" type="button" hidden>🛒 <span id="cartLabel">Cart</span> <span id="cartCount" class="cart-count" aria-label="items in cart"></span></button>
       <div class="persona" id="personaBox">
         <label for="personaSelect">Demo persona <span class="tag warn">not real authentication</span></label>
         <select id="personaSelect"></select>
@@ -83,6 +84,10 @@
 
   <dialog id="reorder" aria-labelledby="reorderTitle" class="wide">
     <div class="dialog-body" id="reorderBody"></div>
+  </dialog>
+
+  <dialog id="cart" aria-labelledby="cartTitle" class="wide">
+    <div class="dialog-body" id="cartBody"></div>
   </dialog>
 
   <dialog id="hood" aria-labelledby="hoodTitle" class="wide">

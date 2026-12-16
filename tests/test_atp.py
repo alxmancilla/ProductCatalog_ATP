@@ -50,9 +50,15 @@ def test_generation_is_deterministic_and_summarised(northwind):
         assert 'Fort Collins' not in p['availability']['pickupStores']  # not online-enabled: never promised
 
 
-def test_masters_has_no_inventory(masters):
+def test_masters_stock_is_delivery_only(masters):
     g = generate_catalog(masters, count=50)
-    assert g['inventory'] == [] and all('availability' not in p for p in g['products'])
+    assert len(g['inventory']) == 50 * 2 and {d['locationId'] for d in g['inventory']} == {'CMH', 'RNO'}
+    assert all(p['availability']['pickupStores'] == [] for p in g['products'])
+    assert 'availability' not in masters['visibility']['publicProductFields']  # stored for sync, never shown publicly
+    inv = inventory_for_sku(masters, g['products'][0]['sku'], 'X')
+    p = promise(masters, inv, resolve_persona(masters, 'riverbend'), True, MON_10AM)
+    assert p['pickupLabel'] is None and p['stores'] == []
+    assert p['ship'] is None or p['shipLabel'].startswith('Delivery — arrives')
 
 
 def test_indexes_include_the_summary(northwind):
@@ -163,8 +169,14 @@ async def test_http_simulation_and_gating():
         assert (await c.post('/api/inventory/reset', params={'sku': 'NW-100002'})).status_code == 405
 
 
-async def test_masters_has_no_availability_endpoint(http):
-    assert (await http.get('/api/availability', params={'sku': 'MP-100001'})).status_code == 404
+async def test_masters_availability_is_for_verified_buyers_only(http):
+    for persona in ('public', 'pending'):
+        r = await http.get('/api/availability', params={'sku': 'MP-100001'}, headers={'x-demo-persona': persona})
+        assert r.status_code == 200 and r.json()['gated'] is True and 'promise' not in r.json()
+        d = (await http.get('/api/delivery', params={'sku': 'MP-100001'}, headers={'x-demo-persona': persona})).json()
+        assert d['items'] == {}
+    buyer = (await http.get('/api/availability', params={'sku': 'MP-100001'}, headers={'x-demo-persona': 'riverbend'})).json()
+    assert buyer['promise']['pickupLabel'] is None and {b['locationId'] for b in buyer['breakdown']} == {'CMH', 'RNO'}
 
 
 async def test_simulation_off_by_default_with_real_identities():

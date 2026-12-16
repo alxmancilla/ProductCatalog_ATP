@@ -76,6 +76,8 @@ def validate_profile(p: dict) -> list[str]:
     for persona in p['personas']:
         if persona.get('homeStore') and persona['homeStore'] not in pickup_ids:
             problems.append(f"persona {persona['id']} homeStore {persona['homeStore']} is not a pickup location")
+    if (p.get('ordering') or {}).get('enabled') and not locs:
+        problems.append('ordering.enabled needs fulfillment.locations (a cart reserves stock)')
     return problems
 
 

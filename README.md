@@ -14,7 +14,7 @@ Requires Python ≥ 3.11 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync                                   # pymongo, FastAPI, uvicorn, httpx
-uv run pytest                             # 134 focused checks
+uv run pytest                             # 148 focused checks
 uv run scripts/sap_sync.py                # dry-run a sample SAP material-master delta
 uv run python -m catalog_demo.server      # http://localhost:3000  (Masters, mock mode; API docs at /api/docs)
 PROFILE=northwind-outdoor uv run python -m catalog_demo.server
@@ -67,13 +67,15 @@ Untick it to present on a clean screen. The demo scripts (`docs/DEMO_SCRIPT*.md`
 
 **Live insert beat (Northwind, `docs/live-insert/`):** insert one new product (`NW-100321`, a solar lantern) during the session with mongosh or Compass, then find it by SKU, by keywords with a typo (`solar lantrn`) and by meaning (*"something to light up my campsite at night and recharge my mobile"*, none of whose words are in the product text). With an `autoEmbed` index there is no vector in the document and no embedding code: Atlas embeds it on insert, and it was searchable within ~10 s on Atlas. Run `scripts/build_families.py` after the insert so keyword search and browse, which read `product_families`, include it. The README in that folder has the run of show, expected results and cleanup.
 
-## Available to promise (ATP) — Northwind
+## Available to promise (ATP) — Northwind stores, Masters distribution centres
 
 "In stock" is not a promise. ATP is what can safely be committed to a new order, per SKU and location:
 
     ATP = on hand − reserved − safety stock        (0 where the location is not online-enabled)
 
-Configured in the profile's optional `fulfillment` section (Northwind: Boulder, Denver, Fort Collins — not yet selling online — and the Salt Lake City DC; the member persona's `homeStore` is Boulder). Profiles without it (Masters) are unchanged.
+Configured in the profile's optional `fulfillment` section:
+- **Northwind:** Boulder, Denver, Fort Collins (not yet selling online) and the Salt Lake City DC; the member persona's `homeStore` is Boulder.
+- **Masters:** two distribution centres, Columbus DC (1–2 days, cut-off 17:00 ET) and Reno DC (2–3 days, 15:00), delivery only. With `requiresAccount: true`, availability and delivery dates are restricted data: verified buyers see them, public visitors and pending accounts don't (`/api/availability` returns `gated`). `shipLabel: "Delivery"` replaces "Ship to home".
 
 - **Two layers** (`catalog_demo/atp.py`):
   - `inventory` collection, one document per location × SKU (`onHand`, `reserved`, `safetyStock`, `onlineEnabled`, `atp`), with a `$jsonSchema` validator that rejects negative quantities and an index on `{sku, locationId}`. The buy box always reads these exact numbers.
@@ -86,13 +88,34 @@ Configured in the profile's optional `fulfillment` section (Northwind: Boulder, 
 - **Earliest delivery on result cards** (`GET /api/delivery?sku=…&sku=…`): after a results page renders, one batched, indexed `$in` query over the visible SKUs returns "🚚 Arrives Thu Dec 17" and, for members, "📍 Pickup today at Boulder". Dates depend on the clock, so they are computed per request and never stored in the search index.
 - **Store pickup capacity** (`pickupCapacity` per store per day; Boulder 3, Denver 6): a reservation at such a store takes a unit of stock **and** one of today's slots in `pickup_capacity` (`{_id: "BOU:2026-12-14", used, limit}`) inside **one multi-document transaction**: both or neither. The slot update is an upsert that only matches while `used + qty ≤ limit`; when the day is full the upsert collides on `_id` and the transaction aborts. When the slots are full, the promise and the cards switch to "Pickup tomorrow".
 - **Presenter simulation** (presenter mode, family page): the per-location arithmetic table (with today's pickup slots and each location's cut-offs) with **Reserve 1**, **POS sale**, **Race** (two parallel reservations for all remaining units), the active **Holds** with **Expire holds now**, the product's stored search summary with a **Refresh** link, and **Reset this SKU** (also clears its holds and today's pickup slots). These are the only writes the API accepts (`POST /api/inventory/{reserve,sale,reset}`); every other non-GET is still `405`. Disable with `INVENTORY_SIMULATION=off`. On Atlas they use `MONGODB_URI_INVENTORY`, else `MONGODB_URI_WRITER`, else `MONGODB_URI`. The breakdown is never returned with `AUTH_MODE=oidc`.
-- **Not in scope:** order routing after checkout, confirming a hold into an order, carrier data and a customer-selected delivery date, capacity for tomorrow and later days, geo store search (`$geoNear`), and syncing from a real OMS / POS (the inventory change stream already picks up writes from any system). Stock is never embedded or sent to the LLM.
+- **Not in scope:** order routing after checkout, carrier data and a customer-selected delivery date, capacity for tomorrow and later days, geo store search (`$geoNear`), and syncing from a real OMS / POS (the inventory change stream already picks up writes from any system). Stock is never embedded or sent to the LLM.
 - **Product families:** results show one card per product (`productId`, for example "Atorvastatin calcium 20 mg Tablet") with "N options · M manufacturers". The **family page** has pack and manufacturer selectors (only dimensions that actually vary, without redundant ones), a details / all-options / documents tab set, provenance, and a buy box.
-  - The **buy box** shows your price and availability, plus a **disabled "Add to order"** that explains ordering happens in the online store or EDI.
+  - The **buy box** shows your price and availability, and for entitled accounts a quantity, pickup-or-delivery choice and **Add to cart / Add to order** (see *Cart and checkout*). Other personas see the button disabled with the reason.
   - It also shows **"In stock in other options"**: the same product in a different pack or from another manufacturer, explicitly *not* a therapeutic substitute.
 - **"Narrow down" chips** turn query words into filters across all categories ("bulk bottles" → *Package type: Bottle*, *Handling: Bulk pack*; "refrigerated" → *Handling: Cold chain*). Active filters appear as removable chips.
-- **Buyer tools:** a **Reorder list** (synthetic order history in `account_lists`, gated like prices and fetched with one indexed `$in` query) and ☆ favorites (stored in the browser for the demo).
+- **Buyer tools:** a **Reorder list** (synthetic order history in `account_lists`, gated like prices and fetched with one indexed `$in` query; its **Add** buttons put the last quantity into the order) and ☆ favorites (stored in the browser for the demo).
 - **Placeholder product images** (an icon per category, set in the profile) and a **Documents** tab (package insert, SDS and so on, labeled as samples).
+
+## Cart and checkout (both profiles)
+
+Hold on add, sell on checkout, release on expiry: each step is one atomic write, so the cart can never oversell (`catalog_demo/cart.py`).
+
+| Step | Endpoint | What happens in MongoDB |
+|---|---|---|
+| **Add to cart** | `POST /api/cart/add?sku&qty&mode=pickup\|ship` | One transaction: the reservation's conditional update (`atp ≥ qty`), a hold in `reservations` (expires after `holdMinutes`: 15 min Northwind, 30 min Masters), a pickup slot for pickup lines, and `$push` of the line into the cart. Stock is held, not sold. |
+| **Change quantity** | `POST /api/cart/update?line&qty` | One transaction: hold, stock (an update pipeline that adds the difference to `reserved` and recomputes ATP), slot and cart line move by the difference; the hold's timer restarts. More units need ATP to cover them; otherwise nothing changes. |
+| **Remove** | `POST /api/cart/remove?line` | Releases the units now and writes the same `reservation_releases` marker the change stream uses, so its later release of the deleted hold is a no-op. |
+| **Walk away** | — | The TTL index deletes the hold; the change stream on `reservations` gives the units back. The cart line shows *hold expired*; **Add again** re-reserves it. |
+| **Checkout** | `POST /api/cart/checkout` | One transaction for the whole cart: each hold must exist and not be past `expiresAt`; its units become a sale (`onHand −qty`, `reserved −qty`, so ATP doesn't move); a `checkout` marker keeps the change stream from releasing them; the order is inserted into `orders` and the cart deleted. Any failure aborts everything. |
+| Read | `GET /api/cart`, `GET /api/orders` | The cart with each line's hold status and countdown, current account price, line and cart totals, and fulfilment promise; the account's last orders. |
+
+- **Who can buy:** only personas whose role is entitled to account data (Northwind member, Masters Riverbend/Summit), because only they see prices. One cart per account: `carts._id = "cart:<accountId>"`. Others get `403` and the profile's `ordering.disabledReason`.
+- **Where a line ships from:** pickup = the shopper's home store if it can promise the quantity (today, or tomorrow after the cut-off or when today's slots are full). Delivery = the ship-from location with enough ATP and the earliest arrival (Masters: Columbus before Reno).
+- **Bounded cart:** `ordering.maxLines` (Northwind 20, Masters 50). The validator caps the `items` array with `maxItems`, and the add's upsert only matches while the cart has room (a full cart collides on `_id`, like the pickup slots). `expiresAt` + a TTL index remove abandoned carts after `cartTtlHours` (24 h / 72 h).
+- **Validators:** `carts` (bounded lines, positive quantities, known locations) and `orders` (at least one line, positive quantities, non-negative prices); `orders` has an `{accountId, placedAt}` index for "recent orders".
+- **In the UI:** a 🛒 header button with the unit count; a cart dialog with − / + per line, live hold countdowns, **Remove**, the total and **Place order** / **Submit order**, then an order confirmation and recent orders. In presenter mode: **Let holds expire now** (to show a refused checkout), the MongoDB operation behind each action, the raw cart document, and, with Explain on, a lesson card and a *What this shows* note per action.
+- **Not in scope:** payment, addresses, taxes, invoicing, EDI 850/855, order changes after checkout, and returns. `CART=off` disables the write endpoints.
+- **Verified on Atlas (Dec 16 2026, both profiles):** add, quantity change, refused over-quantity with inventory untouched, three concurrent adds for the last units (exactly one held, ATP never negative), checkout refused with an expired hold (other line still held, no order), remove, checkout (on hand −n, reserved −n, ATP unchanged, order written, cart deleted), and no stray release by the change stream afterwards.
 
 ## Architecture
 
@@ -223,6 +246,9 @@ catalog_demo/
   catalog.py         search routing, ANN/ENN planning, hybrid retrieval, persona shaping
   experience.py      single search box, family pages, reorder list, filter suggestions
   rag.py             grounded answers with verified citations
+  atp.py             available to promise: inventory, holds, pickup slots, delivery dates
+  cart.py            cart and checkout on top of ATP (hold → sale), orders
+  watchers.py        change streams: search summary sync, expired-hold release
   sync/source_sync.py  SAP delta planning
   server.py          FastAPI app
 public/
@@ -241,7 +267,7 @@ docs/live-insert/    product + mongosh queries for the live insert beat
 | `profiles/northwind-outdoor/` | Fictional outdoor-gear profile: 8 categories (tents, footwear, packs, sleeping bags, jackets, stoves & cookware, water treatment, headlamps), 360 max SKUs (320 by default), natural-language product descriptions written to show lexical vs semantic vs rerank differences |
 | `catalog_demo/` | profile loader, generator, validator, embeddings, pipelines, Atlas & mock engines, access rules, FastAPI server |
 | `scripts/` | `seed.py` (`--count`, `--dry-run`), `create_indexes.py`, `build_families.py`, `backfill_embedding_text.py`, `print_indexes.py`, `eval_semantic.py`, `sap_sync.py`, `atlas_smoke.py`, `demo_autoembed.py` (presenter walk-through: create an `autoEmbed` index live) |
-| `tests/` | 134 pytest checks |
+| `tests/` | 148 pytest checks (cart and checkout: `tests/test_cart.py`) |
 | `public/` | Demo UI (accessible labels, ARIA combobox autocomplete, loading/empty/error states) with a presenter-only **Explain** teaching layer (`learn.js`) |
 | `atlas/masters-pharma/` | Generated index, validator, and synonym definitions (1024-dim Voyage and 512-dim local vector indexes; regenerate with `print_indexes.py`) |
 | `docs/DEMO_SCRIPT.md` | 6-minute presenter script (Masters), each beat as Problem → Show → Explain → Takeaway |
@@ -256,7 +282,7 @@ docs/live-insert/    product + mongosh queries for the live insert beat
 
 ## Test results
 
-**Dec 16 2026:** `uv run pytest` → **134/134 pass** (about 13 s, mock mode). The Explain layer (`public/learn.js`) is front-end only and has no pytest checks; it was checked by rendering its step explanations against real API responses from both profiles (mock mode) and in a headless browser (Northwind). The live insert beat (`docs/live-insert/`) was rehearsed on Atlas (`autoEmbed` index, `voyage-4-large`): the new product was found by SKU at once, and within ~10 s by `$search` (`solar lantrn`, #1) and `$vectorSearch` (#1, similarity 0.82 vs 0.77 for the next product), in the app's Describe it and Ask tabs, and after `build_families.py` in keyword search.
+**Dec 16 2026:** `uv run pytest` → **148/148 pass** (about 15 s, mock mode), including 14 cart and checkout checks: holds and cart lines written together, refused adds and quantity changes leave everything unchanged, remove and checkout can't be released twice, an expired hold makes checkout refuse the whole cart, pickup slots, the bounded cart, Masters' delivery-only DCs and gated availability, the HTTP endpoints and `CART=off`. The Explain layer (`public/learn.js`) is front-end only and has no pytest checks; it was checked by rendering its step explanations against real API responses from both profiles (mock mode) and in a headless browser (Northwind). The live insert beat (`docs/live-insert/`) was rehearsed on Atlas (`autoEmbed` index, `voyage-4-large`): the new product was found by SKU at once, and within ~10 s by `$search` (`solar lantrn`, #1) and `$vectorSearch` (#1, similarity 0.82 vs 0.77 for the next product), in the app's Describe it and Ask tabs, and after `build_families.py` in keyword search.
 
 **Python (Nov 17 2026):** `uv run pytest` → **105/105 pass** (about 5 s, mock mode). When it was ported from an earlier Node.js version (since removed), it was checked to match it:
 - Same profile and seed produce the same products, offers and reorder lists (3,000 products, 6,000 offers), and the simulated embeddings are bit-for-bit identical.
@@ -397,4 +423,4 @@ No collection scans; every document examined is returned. Reservations are singl
 5. **Embeddings:** model choice and dimensions, cost, refresh on content change, re-embedding on model upgrades, multilingual needs, and app-side embedding vs Atlas Automated Embedding (GA, supported here with `EMBEDDING_MODE=atlas`).
 6. **Relevance:** tune synonyms and boosts with real search logs. Consider hybrid fusion (`$rankFusion`) if the cluster version supports it. Add an offline evaluation set and A/B tests.
 7. **Scale and operations:** dedicated Search Nodes, index sizing for the full catalog with vectors (quantization), `numCandidates` tuning, query latency SLOs, backup, alerting, and environment separation.
-8. **Out of scope here:** checkout, order placement, EDI (850/855/856/810), returns, and clinical decision support.
+8. **Out of scope here:** payment, invoicing, EDI (850/855/856/810), returns, and clinical decision support. The demo's checkout only turns held units into a sale and writes an order document.

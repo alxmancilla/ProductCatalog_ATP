@@ -1,4 +1,4 @@
-import { lessonHtml, explainHtml, glossaryHtml, term, atpFormula, ATP_LESSONS, HOOD_NOTES } from './learn.js';
+import { lessonHtml, explainHtml, glossaryHtml, term, atpFormula, ATP_LESSONS, HOOD_NOTES, cartLessonHtml, CART_LESSONS } from './learn.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -6,7 +6,7 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const state = {
   profile: null, status: null, persona: 'public', mode: 'smart', presenter: false, rerank: {},
   q: '', category: '', filters: {}, page: 1, last: null, lastSku: null, lastFamily: null, categories: [],
-  explain: localStorage.getItem('explain') !== 'off', lessonClosed: new Set(), explainOpen: true,
+  explain: localStorage.getItem('explain') !== 'off', lessonClosed: new Set(), explainOpen: true, cartMessage: null,
 };
 
 async function api(path, params = {}) {
@@ -26,6 +26,8 @@ const catLabel = (id) => catOf(id)?.label || id;
 const restrictedLabels = () => state.profile.visibility.restrictedFields.map((f) => f.label).join(', ');
 const persona = () => state.profile.personas.find((p) => p.id === state.persona);
 const isAccount = () => !!persona()?.accountFields;
+const hasCart = () => !!state.status?.cart?.enabled;
+const canBuy = () => hasCart() && isAccount();
 
 function fmt(value, format, currency) {
   if (value === undefined || value === null) return '—';
@@ -87,6 +89,7 @@ async function boot() {
   $('#ragBadge').textContent = state.status.ragLabel;
   $('#tabAsk').hidden = !p.rag?.enabled;
   $('#reorderLabel').textContent = p.reorder?.label || 'Reorder list';
+  $('#cartLabel').textContent = p.ordering?.cartLabel || 'Cart';
   if (state.status.authMode === 'oidc') {
     // The server ignores the demo persona header; this UI has no sign-in flow, so it shows public content.
     $('#personaBox').innerHTML = `<span class="tag">Sign-in required for prices · ${esc(state.status.authLabel)}</span>`;
@@ -123,6 +126,7 @@ async function boot() {
   $('#clearFilters').addEventListener('click', () => { state.filters = {}; state.page = 1; run(); });
   $('#hoodBtn').addEventListener('click', () => openHood());
   $('#reorderBtn').addEventListener('click', () => openReorder());
+  $('#cartBtn').addEventListener('click', () => openCart());
   document.addEventListener('click', (e) => { if (e.target.matches('[data-close]')) e.target.closest('dialog').close(); });
   setupAutocomplete();
   updateAccountUi();
@@ -133,6 +137,8 @@ async function boot() {
 
 function updateAccountUi() {
   $('#reorderBtn').hidden = !(isAccount() && state.profile.reorder);
+  $('#cartBtn').hidden = !canBuy();
+  refreshCartCount();
 }
 
 const RERANK_MODES = ['smart', 'semantic', 'ask'];
@@ -498,7 +504,7 @@ function renderFamily(f, selectedSku, tab = 'details') {
            ${v.account.effectiveAt ? `<p class="muted tiny">As of ${esc(fmt(v.account.effectiveAt, 'datetime'))}</p>` : ''}`
         : `<p class="locked-line">🔒 ${esc(restrictedLabels())} are visible to verified accounts only.</p>`}
       ${hasAtp() ? `<div id="atpBox" class="atp" aria-live="polite"><p class="muted small">Checking availability…</p></div>` : ''}
-      ${f.ordering ? `<button type="button" class="primary" disabled aria-describedby="orderReason">${esc(f.ordering.label)}</button><p id="orderReason" class="muted tiny">${esc(f.ordering.disabledReason)}</p>` : ''}
+      ${f.ordering ? buyControls(f, v) : ''}
       ${alternatives.length ? `<div class="alts"><p class="small"><strong>In stock in other options:</strong></p>${alternatives.slice(0, 4).map((s) => {
         const alt = f.variants.find((x) => x.sku === s);
         return `<button type="button" class="chip" data-pick="${esc(s)}">${esc(alt.attributes.packageDescription || alt.attributes.packSize || alt.attributes.netContents || alt.sku)} · ${esc(alt.manufacturer)}</button>`;
@@ -540,8 +546,45 @@ function renderFamily(f, selectedSku, tab = 'details') {
   $('#detailBody').querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => renderFamily(f, b.dataset.pick, tab)));
   $('#detailBody').querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => renderFamily(f, v.sku, b.dataset.tab)));
   $('#showDoc')?.addEventListener('click', () => openHood(v.sku));
+  $('#addBtn')?.addEventListener('click', () => addToCart(v.sku, Number($('#buyQty').value || 1), $('#buyMode')?.value || 'ship'));
   if (hasAtp()) loadAvailability(v.sku);
 }
+
+/* ------------------------------ buy box: add to cart ------------------------------ */
+const pickupStores = () => (state.profile.fulfillment?.locations || []).filter((l) => l.pickup);
+
+function buyControls(f, v) {
+  const o = f.ordering;
+  if (!canBuy()) {
+    return `<button type="button" class="primary" disabled aria-describedby="orderReason">${esc(o.label)}</button><p id="orderReason" class="muted tiny">${esc(o.disabledReason)}</p>`;
+  }
+  const home = homeStoreName();
+  const modes = pickupStores().length && home
+    ? `<label class="buy-field"><span>How</span><select id="buyMode"><option value="pickup">Pick up at ${esc(home)}</option><option value="ship" selected>${esc(state.profile.fulfillment?.shipLabel || 'Ship to home')}</option></select></label>`
+    : '';
+  return `<div class="buy-row"><label class="buy-field"><span>Qty</span><input id="buyQty" type="number" min="1" max="99" value="1" inputmode="numeric"></label>${modes}</div>
+    <button type="button" class="primary" id="addBtn">${esc(o.label)}</button>
+    <div id="buyMsg" aria-live="polite"></div>
+    ${o.note ? `<p class="muted tiny">${esc(o.note)}</p>` : ''}`;
+}
+
+async function addToCart(sku, qty, mode) {
+  const r = await post('/api/cart/add', { sku, qty, mode });
+  const ok = !!r.body.ok;
+  const box = $('#buyMsg');
+  if (box) {
+    box.innerHTML = `<div class="notice ${ok ? 'info' : 'warn'} small">${esc(r.body.message || `Request failed (${r.status})`)}
+      ${ok ? ' <button type="button" class="link small" id="viewCart">View cart →</button>' : ''}
+      ${explaining() ? `<p class="atp-lesson"><strong>What this shows:</strong> ${CART_LESSONS.add(ok)}</p>` : ''}
+      ${state.presenter && r.body.operation ? opDetails(r.body.operation) : ''}</div>`;
+    $('#viewCart')?.addEventListener('click', () => openCart());
+  }
+  refreshCartCount();
+  if (hasAtp() && state.lastSku === sku) loadAvailability(sku);
+  return r;
+}
+
+const opDetails = (op) => `<details class="op"><summary class="tiny">MongoDB operation</summary><pre>${esc(JSON.stringify(op, null, 2))}</pre></details>`;
 
 /* --------------------------- available to promise --------------------------- */
 const hasAtp = () => !!state.profile.fulfillment?.locations?.length && !!state.status?.atp?.enabled;
@@ -576,6 +619,14 @@ async function loadAvailability(sku) {
   try { a = await api('/api/availability', { sku }); } catch (e) { box.innerHTML = `<p class="muted small">Availability unavailable: ${esc(e.message)}</p>`; return; }
   if (state.lastSku !== sku || !$('#atpBox')) return;
   state.lastAtp = a;
+  if (a.gated) { box.innerHTML = ''; return; }  // the buy box's lock line already says availability is for verified accounts
+  // Nothing anywhere can be promised: say so on the button instead of letting the shopper try.
+  const addBtn = $('#addBtn');
+  if (addBtn) {
+    const none = !a.summary?.shipToHome && !(a.summary?.pickupStores || []).length;
+    addBtn.disabled = none;
+    addBtn.textContent = none ? 'Out of stock' : (state.profile.ordering?.label || 'Add to cart');
+  }
   const p = a.promise;
   const stores = p.stores.map((s) => `<li><span>${esc(s.name)}${s.home ? ' <span class="tag">your store</span>' : ''}</span>
       <span class="stock ${s.pickup === 'today' ? 'ok' : s.pickup ? 'mid' : 'bad'}" title="${esc(s.reason || '')}">${s.pickup ? `Pickup ${s.pickup}` : 'Out of stock'}${s.atp !== undefined && s.atp > 0 ? ` · ${s.atp}` : ''}</span></li>`).join('');
@@ -597,9 +648,9 @@ async function loadAvailability(sku) {
           ${sim ? '<button type="button" class="link" data-act="expire">Expire holds now</button>' : ''}` : '<span class="muted tiny"> none</span>'}</div>` : ''}
       ${a.searchSummary ? `<p class="muted tiny">Search summary on the product: pickup at ${esc((a.searchSummary.stored?.pickupStores || []).join(', ') || '—')} · synced by ${esc(a.searchSummary.syncedBy)} · <button type="button" class="link tiny" data-act="refresh">Refresh</button></p>` : ''}
       ${atpMessage ? `<div class="notice ${atpMessage.ok ? 'info' : 'warn'} small">${atpMessage.html}</div>` : ''}</details>` : '';
-  box.innerHTML = `<p class="promise"><strong>${esc(p.pickupLabel)}</strong></p>
-    <p class="promise">${esc(p.shipLabel)}</p>
-    <ul class="stores">${stores}</ul>${table}`;
+  box.innerHTML = `${p.pickupLabel ? `<p class="promise"><strong>${esc(p.pickupLabel)}</strong></p>` : ''}
+    <p class="promise">${p.pickupLabel ? esc(p.shipLabel) : `<strong>${esc(p.shipLabel)}</strong>`}</p>
+    ${stores ? `<ul class="stores">${stores}</ul>` : ''}${table}`;
   box.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => atpAction(sku, b.dataset.act, b.dataset.loc, Number(b.dataset.n || 1))));
 }
 
@@ -627,6 +678,98 @@ async function atpAction(sku, act, loc, n) {
   atpMessage = null;
 }
 
+/* ------------------------------- cart & checkout ------------------------------- */
+let cartTimer = null;
+
+async function refreshCartCount() {
+  if (!canBuy()) { $('#cartCount').textContent = ''; return; }
+  try {
+    const c = await api('/api/cart');
+    $('#cartCount').textContent = c.count ? String(c.count) : '';
+  } catch { $('#cartCount').textContent = ''; }
+}
+
+const fmtMoney = (v, cur) => (v === null || v === undefined ? '—' : fmt(v, 'currency', cur));
+const countdown = (secs) => (secs <= 0 ? 'expired' : `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`);
+
+async function openCart(confirmation = null) {
+  const dlg = $('#cart');
+  if (!dlg.open) dlg.showModal();
+  const o = state.profile.ordering || {};
+  const head = `<div class="dialog-head"><h2 id="cartTitle">🛒 ${esc(o.cartLabel || 'Cart')}</h2><button class="close" data-close aria-label="Close">×</button></div>`;
+  let c, orders;
+  try { [c, orders] = await Promise.all([api('/api/cart'), api('/api/orders').catch(() => ({ items: [] }))]); }
+  catch (e) { $('#cartBody').innerHTML = head + errorBox(e.message); return; }
+  const lesson = explaining() ? cartLessonHtml(!state.cartLessonClosed, c.holdMinutes) : '';
+  const msg = state.cartMessage
+    ? `<div class="notice ${state.cartMessage.ok ? 'info' : 'warn'} small">${esc(state.cartMessage.text)}
+        ${explaining() && state.cartMessage.lesson ? `<p class="atp-lesson"><strong>What this shows:</strong> ${state.cartMessage.lesson}</p>` : ''}
+        ${state.presenter && state.cartMessage.operation ? opDetails(state.cartMessage.operation) : ''}</div>` : '';
+  state.cartMessage = null;
+  const conf = confirmation ? `<section class="order-conf"><h3>✓ Order ${esc(confirmation._id)} placed</h3>
+      <table class="kv"><thead><tr><th>Product</th><th>Qty</th><th>Fulfilment</th><th>Line total</th></tr></thead><tbody>
+      ${confirmation.lines.map((x) => `<tr><td>${esc(x.title)}<div class="muted tiny">${esc(x.sku)}</div></td><td>${x.qty}</td><td>${esc(x.promise)}</td><td>${esc(fmtMoney(x.lineTotal, x.currency))}</td></tr>`).join('')}
+      </tbody></table><p><strong>Total ${esc(fmtMoney(confirmation.totals.amount, confirmation.totals.currency))}</strong> · ${confirmation.totals.units} unit(s)</p></section>` : '';
+  const rows = c.lines.map((x) => `<tr class="${x.hold === 'expired' ? 'expired' : ''}">
+      <td><button type="button" class="link" data-open="${esc(x.productId)}" data-sku="${esc(x.sku)}">${esc(x.title)}</button><div class="muted tiny">${esc(x.sku)}</div></td>
+      <td>${esc(x.promise)}</td>
+      <td class="qty-cell"><button type="button" class="qty" data-line="${esc(x.lineId)}" data-q="${x.qty - 1}" aria-label="One fewer" ${x.hold === 'expired' ? 'disabled' : ''}>−</button>
+        <span>${x.qty}</span><button type="button" class="qty" data-line="${esc(x.lineId)}" data-q="${x.qty + 1}" aria-label="One more" ${x.hold === 'expired' ? 'disabled' : ''}>+</button></td>
+      <td>${esc(fmtMoney(x.unitPrice, x.currency))}</td><td>${esc(fmtMoney(x.lineTotal, x.currency))}</td>
+      <td>${x.hold === 'active'
+        ? `<span class="hold-ok" data-exp="${esc(x.holdExpiresAt)}" title="Units held for you until the timer runs out">held ${countdown(x.expiresInSeconds)}</span>`
+        : `<span class="stock bad">hold expired</span> <button type="button" class="link tiny" data-readd="${esc(x.lineId)}">Add again</button>`}</td>
+      <td><button type="button" class="link tiny" data-rm="${esc(x.lineId)}">Remove</button></td></tr>`).join('');
+  const body = c.lines.length
+    ? `<table class="kv cart-table"><thead><tr><th>Product</th><th>Fulfilment</th><th>Qty</th><th>Unit</th><th>Total</th><th>Hold</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+       <div class="cart-foot"><div><strong>Total ${esc(fmtMoney(c.total, c.currency))}</strong> <span class="muted small">· ${c.count} unit(s) · ${c.lines.length}/${c.maxLines} lines</span>
+         ${c.expiredLines.length ? '<p class="small stock bad">A hold expired: remove that line or add it again to check out.</p>' : ''}</div>
+         <div class="cart-actions">${state.presenter && state.status.atp?.simulation ? '<button type="button" class="link small" id="expireCart" title="Presenter: move this cart\'s holds into the past">Let holds expire now</button>' : ''}
+         <button type="button" class="primary" id="checkoutBtn" ${c.canCheckout ? '' : 'disabled'}>${esc(o.checkoutLabel || 'Checkout')}</button></div></div>
+       ${o.note ? `<p class="muted tiny">${esc(o.note)}</p>` : ''}`
+    : `<p class="muted">${confirmation ? 'Your cart is empty again: checkout deleted it.' : 'Your cart is empty. Open a product and use “' + esc(o.label || 'Add to cart') + '”.'}</p>`;
+  const recent = orders.items?.length ? `<section class="orders"><h3 class="small">Recent orders</h3><ul>${orders.items.map((x) => `<li><strong>${esc(x._id)}</strong> · ${esc(fmt(x.placedAt, 'datetime'))} · ${x.totals.units} unit(s) · ${esc(fmtMoney(x.totals.amount, x.totals.currency))}</li>`).join('')}</ul></section>` : '';
+  const hood = state.presenter && c.debug?.document ? `<details class="op"><summary class="tiny">Cart document (${esc(c.debug.collection)})</summary><pre>${esc(JSON.stringify(c.debug.document, null, 2))}</pre></details>` : '';
+  $('#cartBody').innerHTML = head + lesson + msg + conf + body + hood + recent;
+  $('#cartBody').querySelector('details.lesson')?.addEventListener('toggle', (e) => { state.cartLessonClosed = !e.target.open; });
+  $('#cartBody').querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => { dlg.close(); openFamily(b.dataset.open, b.dataset.sku); }));
+  $('#cartBody').querySelectorAll('.qty').forEach((b) => b.addEventListener('click', () => cartAction('update', { line: b.dataset.line, qty: b.dataset.q })));
+  $('#cartBody').querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', () => cartAction('remove', { line: b.dataset.rm })));
+  $('#cartBody').querySelectorAll('[data-readd]').forEach((b) => b.addEventListener('click', async () => {
+    const x = c.lines.find((l) => l.lineId === b.dataset.readd);
+    await post('/api/cart/remove', { line: x.lineId });
+    const r = await post('/api/cart/add', { sku: x.sku, qty: x.qty, mode: x.mode, location: x.mode === 'pickup' ? x.locationId : '' });
+    state.cartMessage = { ok: !!r.body.ok, text: r.body.message, lesson: CART_LESSONS.add(!!r.body.ok), operation: r.body.operation };
+    openCart();
+  }));
+  $('#checkoutBtn')?.addEventListener('click', () => cartAction('checkout', {}));
+  $('#expireCart')?.addEventListener('click', async () => {
+    const r = await Promise.all([...new Set(c.lines.map((x) => x.sku))].map((sku) => post('/api/inventory/expire', { sku })));
+    state.cartMessage = { ok: true, text: r.map((x) => x.body.message).filter(Boolean)[0] || 'Holds moved into the past.',
+      lesson: `The ${term('ttl', 'TTL index')} deletes these holds and a ${term('changeStream', 'change stream')} gives the units back (on Atlas within about a minute; here in mock mode at once). Checkout now refuses the cart.` };
+    openCart();
+  });
+  clearInterval(cartTimer);
+  cartTimer = setInterval(() => {
+    if (!dlg.open) { clearInterval(cartTimer); return; }
+    $('#cartBody').querySelectorAll('[data-exp]').forEach((el) => {
+      const secs = Math.round((new Date(el.dataset.exp) - Date.now()) / 1000);
+      el.textContent = secs > 0 ? `held ${countdown(secs)}` : 'hold expiring…';
+      el.className = secs > 0 ? 'hold-ok' : 'stock bad';
+    });
+  }, 1000);
+}
+
+async function cartAction(act, params) {
+  const r = await post(`/api/cart/${act}`, params);
+  const ok = !!r.body.ok;
+  const lesson = act === 'remove' ? CART_LESSONS.remove(!!r.body.released) : CART_LESSONS[act]?.(ok);
+  state.cartMessage = { ok, text: r.body.message || `Request failed (${r.status})`, lesson, operation: r.body.operation };
+  await openCart(act === 'checkout' && ok ? r.body.order : null);
+  refreshCartCount();
+  if (hasAtp() && state.lastSku && $('#atpBox')) loadAvailability(state.lastSku);
+}
+
 /* ------------------------------- reorder list ------------------------------- */
 async function openReorder() {
   const dlg = $('#reorder');
@@ -642,12 +785,21 @@ async function openReorder() {
         <td>${esc(fmt(p.history.lastOrderedAt, 'date'))}</td><td>${p.history.lastQuantity}</td><td>${p.history.timesOrdered}×</td>
         <td>${esc(fmt(p.account?.price, 'currency', p.account?.currency))}</td>
         <td class="stock ${stockClass(p.account?.inventoryStatus || '')}">${esc(p.account?.inventoryStatus || '—')}</td>
-        <td><button type="button" class="primary small" disabled title="${esc(state.profile.ordering?.disabledReason || '')}">${esc(state.profile.ordering?.label || 'Add')}</button></td></tr>`).join('');
+        <td>${canBuy()
+          ? `<button type="button" class="primary small" data-add="${esc(p.sku)}" data-q="${p.history.lastQuantity}" title="Add ${p.history.lastQuantity} (last quantity) for delivery">${esc(state.profile.ordering?.label || 'Add')}</button>`
+          : `<button type="button" class="primary small" disabled title="${esc(state.profile.ordering?.disabledReason || '')}">${esc(state.profile.ordering?.label || 'Add')}</button>`}</td></tr>`).join('');
     $('#reorderBody').innerHTML = `${head}
       <p class="muted small">Account ${esc(r.accountId)} · ${esc(r.source)} · prices and availability are account-specific (synthetic).</p>
       <table class="kv reorder-table"><thead><tr><th>Product</th><th>Last ordered</th><th>Last qty</th><th>Frequency</th><th>Your price</th><th>Availability</th><th></th></tr></thead><tbody>${rows}</tbody></table>
       ${favIds.size ? `<p class="small"><strong>Favorites saved in this browser:</strong> ${favIds.size}. <span class="muted">(Demo: stored locally; production would store them per account.)</span></p>` : ''}`;
     $('#reorderBody').querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => { dlg.close(); openFamily(b.dataset.open, b.dataset.sku); }));
+    $('#reorderBody').querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', async () => {
+      const r = await post('/api/cart/add', { sku: b.dataset.add, qty: b.dataset.q, mode: 'ship' });
+      b.textContent = r.body.ok ? 'Added ✓' : 'Not available';
+      b.disabled = true;
+      b.title = r.body.message || '';
+      refreshCartCount();
+    }));
   } catch (e) { $('#reorderBody').innerHTML = errorBox(e.message); }
 }
 

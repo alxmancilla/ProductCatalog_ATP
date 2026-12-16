@@ -10,6 +10,7 @@ import time
 from _common import arg, flag, writer_uri
 
 from catalog_demo.atp import CAPACITY_COLLECTION, RELEASES_COLLECTION, RESERVATIONS_COLLECTION, collection_name as atp_collection, fulfillment
+from catalog_demo.cart import CART_COLLECTION, ORDERS_COLLECTION, cart_enabled
 from catalog_demo.catalog import embed_products, set_embedding_text
 from catalog_demo.embed import create_embedder
 from catalog_demo.engines.atlas import db_name_for
@@ -17,8 +18,8 @@ from catalog_demo.families import FAMILIES_COLLECTION, build_family_docs
 from catalog_demo.generate import generate_catalog
 from catalog_demo.pipelines import EMBEDDING_MODE, product_indexes, synonym_docs
 from catalog_demo.profile import load_profile
-from catalog_demo.schema import (build_account_lists_json_schema, build_capacity_json_schema, build_inventory_json_schema, build_json_schema,
-                                 build_offers_json_schema, build_reservations_json_schema)
+from catalog_demo.schema import (build_account_lists_json_schema, build_capacity_json_schema, build_cart_json_schema, build_inventory_json_schema,
+                                 build_json_schema, build_offers_json_schema, build_orders_json_schema, build_reservations_json_schema)
 from catalog_demo.vectors import storage_format, to_stored_vectors
 
 
@@ -121,6 +122,16 @@ async def main():
             await db[RELEASES_COLLECTION].create_index('expiresAt', expireAfterSeconds=0, name='ttl_expiresAt')
             await db.catalog_meta.delete_many({'_id': {'$regex': '^resumeToken:'}})
             print(f'{RESERVATIONS_COLLECTION}: validator, TTL on expiresAt, change-stream pre-images; {RELEASES_COLLECTION}: TTL 7 days.')
+
+        # Cart and checkout: one bounded cart per account (TTL removes abandoned carts), and the orders checkout writes.
+        if cart_enabled(profile):
+            await ensure_validated(CART_COLLECTION, build_cart_json_schema(profile))
+            await db[CART_COLLECTION].delete_many({})
+            await db[CART_COLLECTION].create_index('expiresAt', expireAfterSeconds=0, name='ttl_expiresAt')
+            await ensure_validated(ORDERS_COLLECTION, build_orders_json_schema(profile))
+            await db[ORDERS_COLLECTION].delete_many({})
+            await db[ORDERS_COLLECTION].create_index([('accountId', 1), ('placedAt', -1)], name='account_placedAt')
+            print(f'{CART_COLLECTION}: validator (bounded lines) + TTL on expiresAt; {ORDERS_COLLECTION}: validator + {{accountId, placedAt}} index.')
 
         # Show the validator protecting core fields.
         try:

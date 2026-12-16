@@ -36,6 +36,9 @@ export const GLOSSARY = {
   changeStream: ['Change stream', 'A live feed of inserts, updates and deletes on a collection. The app reacts to inventory changes and expired holds without polling.'],
   preImage: ['Pre-image', 'The version of a document before it changed or was deleted, delivered with the change-stream event — so the app knows what an expired hold contained.'],
   idempotent: ['Idempotent', 'Doing it twice has the same effect as doing it once. Releases record a marker keyed by the hold, so a redelivered event changes nothing.'],
+  hold: ['Hold (cart reservation)', 'Adding to the cart reserves the units for a limited time instead of selling them: other shoppers can\'t take them, but nothing has left the shelf. If the shopper walks away, the hold expires and the units return.'],
+  checkout: ['Checkout', 'The moment held units become a sale: they leave the shelf (on hand) and the reservation together, and an order is written. Here it is one transaction: every line succeeds, or nothing changes.'],
+  boundedArray: ['Bounded array', 'An embedded list with a maximum size enforced by the schema validator (maxItems), so a document can\'t grow without limit. The cart keeps its lines inside the cart document, capped.'],
 };
 
 export function term(key, label) {
@@ -268,6 +271,44 @@ export const HOOD_NOTES = {
   'Vector Search index': 'Where the vectors are (or, with autoEmbed, which text Atlas embeds), how many dimensions, the similarity function, and which fields can be used as pre-filters.',
   'Schema validator': 'Rules the database enforces on every write ($jsonSchema): required fields per category and types. A bad record is rejected even if application code is wrong.',
   'Engine status': 'Which engines are live or simulated, collection statistics and how vectors are stored.',
+};
+
+/* ------------------------------ cart & checkout ------------------------------ */
+export function cartLessonHtml(open, holdMinutes) {
+  return `<details class="lesson" ${open ? 'open' : ''} data-lesson="cart">
+    <summary><span class="lesson-tag">Lesson</span> A cart that can't oversell</summary>
+    <div class="lesson-grid">
+      <section><h4>The problem</h4><p>Two shoppers want the last unit. If “add to cart” only remembers the item, both reach checkout and one is disappointed. If it sells the item, abandoned carts lock stock away for ever.</p>
+        <h4>Takeaway</h4><p class="takeaway">Hold on add, sell on checkout, release on expiry — each step one atomic write.</p></section>
+      <section><h4>How it works</h4><ol>
+        <li><strong>Add</strong>: one ${term('transaction', 'transaction')} reserves the units (${term('conditional', 'only if ATP still covers them')}), writes a ${term('hold', 'hold')} that expires in ${holdMinutes} min, takes a pickup slot if needed, and pushes the line into the cart (${term('boundedArray', 'a bounded array')}).</li>
+        <li><strong>Change quantity</strong>: stock, hold and slot move by the difference, together.</li>
+        <li><strong>Remove</strong>: the units go back at once, marked so the expiry path can't return them twice (${term('idempotent', 'idempotent')}).</li>
+        <li><strong>Walk away</strong>: a ${term('ttl', 'TTL index')} deletes the hold; a ${term('changeStream', 'change stream')} returns the units.</li>
+        <li><strong>${term('checkout', 'Checkout')}</strong>: every hold must still be valid; held units become sales, the order is written, the cart deleted — all or nothing.</li>
+      </ol></section>
+      <section><h4>Try this</h4><ul class="try">
+        <li>Add a product, then open its page: <span class="muted tiny">Notice: ATP dropped, “Reserved” went up, a hold is listed.</span></li>
+        <li>Press + on a line beyond what's left: <span class="muted tiny">Notice: refused, nothing changed.</span></li>
+        <li>“Let holds expire now”, then check out: <span class="muted tiny">Notice: refused, no order, other lines untouched.</span></li>
+        <li>Check out: <span class="muted tiny">Notice: On hand drops, Reserved returns, the cart is gone.</span></li></ul>
+        <h4>MongoDB features</h4><p>${['multi-document transaction', 'conditional update', 'TTL index', 'change stream + pre-images', '$jsonSchema maxItems'].map((f) => `<span class="pill tech">${esc(f)}</span>`).join(' ')}</p></section>
+    </div></details>`;
+}
+
+export const CART_LESSONS = {
+  add: (ok) => ok
+    ? `One ${term('transaction', 'transaction')}: the units were ${term('conditional', 'reserved only because ATP still covered them')}, a ${term('hold', 'hold')} was written with an expiry, and the line was pushed into your cart document. Nothing is sold yet: on hand is unchanged.`
+    : `Refused, and nothing changed: the stock, the hold, the slot and the cart are written together or not at all.`,
+  update: (ok) => ok
+    ? `Stock, the hold (and a pickup slot) moved by the difference in one transaction; the hold's timer restarted.`
+    : `Refused, and nothing changed: there weren't enough units left to hold the extra quantity.`,
+  remove: (released) => released
+    ? `The units went back immediately. A release marker keyed by the hold was written in the same transaction, so when the change stream later sees the deleted hold it does nothing — ${term('idempotent', 'exactly once')}.`
+    : `Its hold had already expired and the change stream had given the units back, so only the cart line was removed.`,
+  checkout: (ok) => ok
+    ? `One transaction for the whole cart: each hold was checked, its units left the shelf and the reservation together (on hand −qty, reserved −qty, so ATP didn't move), the order was inserted and the cart deleted.`
+    : `Refused, and nothing changed: no order, no stock movement, the other lines are still held. A transaction is all or nothing.`,
 };
 
 /* ------------------------ available to promise (ATP) ------------------------ */

@@ -10,7 +10,8 @@ import math
 import re
 from datetime import datetime, timezone
 
-from ..atp import SUMMARY_FIELD as ATP_SUMMARY, compute_atp, reserve_update, sale_update, slot_update
+from ..atp import SUMMARY_FIELD as ATP_SUMMARY, compute_atp, release_update, reserve_update, sale_update, slot_update
+from ..cart import adjust_update, checkout_update
 from ..embed import cosine
 from ..families import build_family_doc, build_family_docs, family_key
 from ..fusion import COLLAPSE, collapse_items
@@ -56,6 +57,8 @@ class MockEngine:
         self.capacity: dict[str, dict] = {}
         self.holds: dict[str, dict] = {}
         self.released: set[str] = set()
+        self.carts: dict[str, dict] = {}
+        self.orders: list[dict] = []
         paths = search_paths(profile)
         self._entry = lambda d: {'d': d, 'fields': [{'boost': p['boost'], 'toks': [t for v in _values(d, p['path']) for t in tokenize(v)]} for p in paths]}  # noqa: E731
         entry = self._entry
@@ -266,7 +269,8 @@ class MockEngine:
         return {'items': rows, 'debug': {'executedBy': 'Local mock engine',
                                          'equivalentAtlasQuery': {'find': {'sku': {'$in': skus}}, 'index': 'sku_location'}}}
 
-    async def reserve(self, sku: str, location_id: str, qty: int, slot: dict | None = None, hold: dict | None = None) -> dict:
+    async def reserve(self, sku: str, location_id: str, qty: int, slot: dict | None = None, hold: dict | None = None,
+                      cart: dict | None = None) -> dict:
         d = self.inventory.get(f'{location_id}:{sku}')
         flt, update = reserve_update(qty)
         if not d or d['atp'] < qty:
@@ -276,6 +280,8 @@ class MockEngine:
             cap = self.capacity.get(slot['_id']) or {'schemaVersion': 1, **slot, 'used': 0}
             if cap['used'] + qty > cap['limit']:
                 return {'failed': 'capacity'}
+        if cart and len((self.carts.get(cart['_id']) or {}).get('items') or []) >= cart['maxItems']:
+            return {'failed': 'cartFull'}
         # Stock, hold and slot together or not at all (Atlas: one multi-document transaction).
         d['reserved'] += qty
         d['atp'] -= qty
@@ -289,6 +295,12 @@ class MockEngine:
             self.capacity[slot['_id']] = cap
             sf, su = slot_update(slot, qty)
             ops.append({'updateOne': {'collection': 'pickup_capacity', 'filter': sf, 'update': su, 'upsert': True}})
+        if cart:
+            c = self.carts.setdefault(cart['_id'], {**copy.deepcopy(cart['base']), 'items': []})
+            c['items'].append(copy.deepcopy(cart['line']))
+            c['updatedAt'], c['expiresAt'] = cart['line']['addedAt'], cart['expiresAt']
+            ops.append({'updateOne': {'collection': 'carts', 'filter': {'_id': cart['_id'], f"items.{cart['maxItems'] - 1}": {'$exists': False}},
+                                      'update': {'$push': {'items': {'lineId': cart['line']['lineId'], '…': '…'}}}, 'upsert': True}})
         return {'doc': copy.deepcopy(d), 'slot': {'used': cap['used'], 'limit': cap['limit']} if cap else None,
                 'operation': {'transaction': ops}}
 
@@ -332,6 +344,101 @@ class MockEngine:
         d['updatedAt'] = datetime.now(timezone.utc)
         return {'doc': copy.deepcopy(d), 'operation': {'updateOne': {'filter': {'_id': d['_id'], 'onHand': {'$gte': qty}},
                                                                      'update': sale_update(qty)}}}
+
+    # ------------------------------ cart & checkout ------------------------------
+    # Validate everything first, then apply: like the Atlas transactions, a refusal changes nothing.
+
+    async def get_cart(self, cart_id: str) -> dict | None:
+        return copy.deepcopy(self.carts.get(cart_id))
+
+    async def get_holds_by_ids(self, ids: list[str]) -> dict:
+        return {i: copy.deepcopy(self.holds[i]) for i in ids if i in self.holds}
+
+    async def get_orders(self, account_id: str, limit: int = 5) -> list[dict]:
+        mine = [o for o in self.orders if o['accountId'] == account_id]
+        return copy.deepcopy(sorted(mine, key=lambda o: o['placedAt'], reverse=True)[:limit])
+
+    def _live_hold(self, hold_id: str, now: datetime) -> dict | None:
+        h = self.holds.get(hold_id)
+        return h if h and h['expiresAt'] > now else None
+
+    async def cart_adjust(self, cart_id: str, line: dict, delta: int, expires_at) -> dict:
+        now = datetime.now(timezone.utc)
+        h = self._live_hold(line['holdId'], now)
+        d = self.inventory.get(f"{line['locationId']}:{line['sku']}")
+        if not h:
+            return {'ok': False, 'failed': 'expired'}
+        if not d or (d['atp'] < delta if delta > 0 else d['reserved'] < -delta):
+            return {'ok': False, 'failed': 'stock'}
+        cap = self.capacity.get(line.get('slotId') or '')
+        if line.get('slotId') and (not cap or (cap['used'] + delta > cap['limit'] if delta > 0 else cap['used'] < -delta)):
+            return {'ok': False, 'failed': 'capacity'}
+        h['qty'] += delta
+        h['expiresAt'] = expires_at
+        d['reserved'] += delta
+        d['atp'] = compute_atp(d['onHand'], d['reserved'], d['safetyStock'], d['onlineEnabled'])
+        if cap:
+            cap['used'] += delta
+        for x in self.carts[cart_id]['items']:
+            if x['lineId'] == line['lineId']:
+                x['qty'] += delta
+        flt, upd = adjust_update(delta)
+        return {'ok': True, 'operation': {'transaction': [
+            {'updateOne': {'collection': 'reservations', 'filter': {'_id': line['holdId'], 'expiresAt': {'$gt': '$$NOW'}},
+                           'update': {'$inc': {'qty': delta}, '$set': {'expiresAt': '…'}}}},
+            {'findOneAndUpdate': {'collection': 'inventory', 'filter': {'_id': d['_id'], **flt}, 'update': upd}},
+            {'updateOne': {'collection': 'carts', 'filter': {'_id': cart_id, 'items.lineId': line['lineId']},
+                           'update': {'$inc': {'items.$.qty': delta}}}}]}}
+
+    async def cart_remove(self, cart_id: str, line: dict) -> dict:
+        released = False
+        h = self.holds.pop(line['holdId'], None)
+        if h and h['_id'] not in self.released:
+            self.released.add(h['_id'])  # like the marker document on Atlas
+            d = self.inventory.get(f"{h['locationId']}:{h['sku']}")
+            if d:
+                d['reserved'] = max(0, d['reserved'] - h['qty'])
+                d['atp'] = compute_atp(d['onHand'], d['reserved'], d['safetyStock'], d['onlineEnabled'])
+            cap = self.capacity.get(h.get('slotId') or '')
+            if cap and cap['used'] >= h['qty']:
+                cap['used'] -= h['qty']
+            released = True
+        c = self.carts.get(cart_id)
+        if c:
+            c['items'] = [x for x in c['items'] if x['lineId'] != line['lineId']]
+        ops = [{'insertOne': {'collection': 'reservation_releases', 'document': {'_id': line['holdId'], 'reason': 'removed from cart'}}},
+               {'updateOne': {'collection': 'inventory', 'filter': {'_id': f"{line['locationId']}:{line['sku']}"}, 'update': release_update(line['qty'])}},
+               {'deleteOne': {'collection': 'reservations', 'filter': {'_id': line['holdId']}}},
+               {'updateOne': {'collection': 'carts', 'filter': {'_id': cart_id}, 'update': {'$pull': {'items': {'lineId': line['lineId']}}}}}]
+        return {'released': released, 'operation': {'transaction': ops if released else ops[2:]}}
+
+    async def checkout(self, cart_id: str, lines: list[dict], order: dict, now) -> dict:
+        plan = []
+        for x in lines:
+            h = self._live_hold(x['holdId'], now)
+            if not h or h['_id'] in self.released:
+                return {'ok': False, 'failed': 'expired', 'lineId': x['lineId']}
+            d = self.inventory.get(f"{x['locationId']}:{x['sku']}")
+            if not d or d['reserved'] < h['qty'] or d['onHand'] < h['qty']:
+                return {'ok': False, 'failed': 'stock', 'lineId': x['lineId']}
+            plan.append((h, d))
+        ops = []
+        for h, d in plan:
+            d['onHand'] -= h['qty']
+            d['reserved'] -= h['qty']
+            d['atp'] = compute_atp(d['onHand'], d['reserved'], d['safetyStock'], d['onlineEnabled'])
+            d['updatedAt'] = now
+            self.released.add(h['_id'])  # consumed, not released: the expiry path must not give these units back
+            del self.holds[h['_id']]
+            flt, upd = checkout_update(h['qty'])
+            ops += [{'findOneAndUpdate': {'collection': 'inventory', 'filter': {'_id': d['_id'], **flt}, 'update': upd}},
+                    {'insertOne': {'collection': 'reservation_releases', 'document': {'_id': h['_id'], 'reason': 'checkout'}}},
+                    {'deleteOne': {'collection': 'reservations', 'filter': {'_id': h['_id']}}}]
+        self.orders.append(copy.deepcopy(order))
+        self.carts.pop(cart_id, None)
+        ops += [{'insertOne': {'collection': 'orders', 'document': {'_id': order['_id'], '…': '…'}}},
+                {'deleteOne': {'collection': 'carts', 'filter': {'_id': cart_id}}}]
+        return {'ok': True, 'operation': {'transaction': ops}}
 
     async def get_capacity(self, ids: list[str]) -> dict:
         return {i: copy.deepcopy(self.capacity[i]) for i in ids if i in self.capacity}

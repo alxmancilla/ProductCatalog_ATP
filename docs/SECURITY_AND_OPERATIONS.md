@@ -39,6 +39,8 @@ With a single `MONGODB_URI` user, give that user `readWrite` + `dbAdmin` on `$DB
 ```bash
 atlas customDbRoles create catalogInventorySim --privilege "FIND@$DB2.inventory,UPDATE@$DB2.inventory,INSERT@$DB2.inventory,CHANGE_STREAM@$DB2.inventory,FIND@$DB2.pickup_capacity,UPDATE@$DB2.pickup_capacity,INSERT@$DB2.pickup_capacity,REMOVE@$DB2.pickup_capacity,FIND@$DB2.reservations,INSERT@$DB2.reservations,UPDATE@$DB2.reservations,REMOVE@$DB2.reservations,CHANGE_STREAM@$DB2.reservations,INSERT@$DB2.reservation_releases,FIND@$DB2.products,UPDATE@$DB2.products,FIND@$DB2.product_families,UPDATE@$DB2.product_families,INSERT@$DB2.product_families,REMOVE@$DB2.product_families,FIND@$DB2.catalog_meta,UPDATE@$DB2.catalog_meta,INSERT@$DB2.catalog_meta"
 ```
+**Cart and checkout (both profiles).** The cart endpoints run through the same inventory writer and also read and write `carts` and `orders`, and insert `reservation_releases` markers on remove and checkout. Add to that role: `FIND@$DB2.carts,INSERT@$DB2.carts,UPDATE@$DB2.carts,REMOVE@$DB2.carts,FIND@$DB2.orders,INSERT@$DB2.orders,FIND@$DB2.reservation_releases`. Masters now has `inventory`, `reservations`, `pickup_capacity` and these collections too (`$DB` instead of `$DB2`). The public and account roles don't need them: only entitled personas reach the cart, and only through the writer. `CART=off` removes the cart write endpoints.
+
 Enabling pre-images on `reservations` (`collMod … changeStreamPreAndPostImages`) is done by `seed.py` with the writer (`dbAdmin`). In production the change-stream worker runs as its own process with this role, not inside the web app.
 Set `INVENTORY_SIMULATION=off` to remove the write endpoints entirely.
 

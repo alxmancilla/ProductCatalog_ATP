@@ -672,9 +672,15 @@
     "collapseField": "productId"
   },
   "ordering": {
-    "enabled": false,
+    "enabled": true,
     "label": "Add to cart",
-    "disabledReason": "Checkout is outside this catalog demo."
+    "cartLabel": "Cart",
+    "checkoutLabel": "Place order",
+    "disabledReason": "Sign in as a loyalty member to add to cart (members see prices).",
+    "note": "Demo checkout: no payment or shipping address. Placing an order turns the held units into a sale.",
+    "maxLines": 20,
+    "cartTtlHours": 24,
+    "orderPrefix": "NW"
   },
   "fulfillment": {
     "collection": "inventory",
