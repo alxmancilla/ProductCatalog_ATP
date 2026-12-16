@@ -295,8 +295,14 @@ class AtlasEngine:
     # ------------------------------ inventory (ATP) ------------------------------
 
     @property
+    def stock_db(self):
+        """Where stock is read from. With `fulfillment.requiresAccount` (stock is restricted data, e.g. Masters) the
+        account client reads it, so the public database user needs no access to inventory or holds at all."""
+        return self.account_db if (self.profile.get('fulfillment') or {}).get('requiresAccount') else self.db
+
+    @property
     def inventory(self):
-        return self.db[atp_collection(self.profile)]
+        return self.stock_db[atp_collection(self.profile)]
 
     async def _writer(self):
         """Inventory writes (simulated POS sales / reservations) use a write-capable user, connected at startup.
@@ -396,7 +402,7 @@ class AtlasEngine:
         return {'doc': doc, 'slot': {'used': cap['used'], 'limit': cap['limit']} if cap else None, 'operation': {'transaction': ops}}
 
     async def get_holds(self, sku: str) -> list[dict]:
-        return await self.db[RESERVATIONS_COLLECTION].find({'sku': sku}).to_list()
+        return await self.stock_db[RESERVATIONS_COLLECTION].find({'sku': sku}).to_list()
 
     async def expire_holds(self, sku: str) -> dict:
         """Move this SKU's holds into the past; the TTL monitor deletes them and the change stream releases them."""
@@ -563,7 +569,7 @@ class AtlasEngine:
         return {'ok': True, 'operation': {'transaction': ops}}
 
     async def get_capacity(self, ids: list[str]) -> dict:
-        return {d['_id']: d for d in await self.db[CAPACITY_COLLECTION].find({'_id': {'$in': ids}}).to_list()}
+        return {d['_id']: d for d in await self.stock_db[CAPACITY_COLLECTION].find({'_id': {'$in': ids}}).to_list()}
 
     async def reset_capacity(self, ids: list[str]) -> None:
         db = await self._writer()

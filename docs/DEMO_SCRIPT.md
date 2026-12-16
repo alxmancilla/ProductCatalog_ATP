@@ -76,10 +76,10 @@ For a pure storefront look, leave Presenter mode off (beats 1–5 of the shopper
 ## 5. Licensed buyer context (3:50–4:40)
 
 - **Problem:** "Buyer-specific pricing and availability, safely gated."
-- **Show:** persona **Harbor Lane (pending verification)**: still locked. Switch to **Riverbend Community Pharmacy**: cards show *Your wholesale price, Availability, Quantity band, As-of*. Switch to **Summit LTC**: the same SKU shows a different (synthetic) price.
+- **Show:** persona **Harbor Lane (pending verification)**: still locked, no stock or delivery dates either. Switch to **Riverbend Community Pharmacy**: cards show *Your wholesale price* and **🚚 Arrives Thu Dec 17** from the nearest distribution centre with stock. Open a product: the buy box adds *As of*, the delivery promise and **Add to order**; *All options* shows each pack's availability. Switch to **Summit LTC**: the same SKU shows a different (synthetic) price.
 - **Explain:**
   - "Harbor Lane is registered but not verified, so it has no entitlement."
-  - "Prices and stock live in a separate `offers` collection keyed by account + SKU, a projection from the pricing engine and ERP. The server joins it only for roles the profile marks as entitled."
+  - "Prices live in a separate `offers` collection keyed by account + SKU, a projection from the pricing engine. Stock lives in `inventory`, one document per distribution centre and SKU. The server reads them only for roles the profile marks as entitled."
   - "The persona switcher is a demo control, not authentication."
   - → *Tech:* separate collection because the owner, update rate and access boundary differ. Unique index `{accountId, sku}`; in Atlas mode, separate least-privilege database users so the boundary is enforced by the database. **What just happened** → last step names the role and what was (or wasn't) joined.
 - **Takeaway:** "Restricted data isn't hidden in the browser: it's never sent."
@@ -89,7 +89,7 @@ For a pure storefront look, leave Presenter mode off (beats 1–5 of the shopper
 - **Problem:** "A buyer reorders 12 boxes. The stock must be theirs from the moment they add it, and only leave the shelf when they submit."
 - **Show:**
   1. As **Riverbend**, open *Atorvastatin calcium 10 mg*. The buy box: *Delivery — arrives Thu–Fri* from the **Columbus DC** (1–2 days, cut-off 17:00 ET) or Reno (2–3 days).
-  2. Qty 12, **Add to order**. In the ATP table (presenter): Columbus *Reserved* +12, ATP −12, a hold that expires in 30 minutes.
+  2. Qty 12 (all of Columbus's stock on a fresh seed), **Add to order**. In the ATP table (presenter): Columbus *Reserved* +12, ATP 0, a hold that expires in 30 minutes. The buy box now promises the slower Reno DC: "the next order would come from there."
   3. **Reorder list** → **Add** on two lines: each adds the last ordered quantity.
   4. Header **Order (n)**: lines, holds counting down, totals at Riverbend's prices. Switch to **Summit**: an empty order, because carts are per account. Switch back.
   5. **Submit order**: order number, lines, promise per line. Columbus *On hand* −12, *Reserved* back.
@@ -101,11 +101,11 @@ For a pure storefront look, leave Presenter mode off (beats 1–5 of the shopper
 
 - **Problem:** "Two pharmacies order the last cases at the same time. The DC must never promise the same unit twice, and an abandoned order must give its stock back."
 - **Show** (as **Riverbend**, on any product page, **ATP by location**):
-  1. **Read it:** "Columbus: on hand minus reserved minus safety stock = available to promise. Reno is the second DC, a day slower."
+  1. **Read it** (the line explains the DC with the most stock): "On hand minus reserved minus safety stock = available to promise. Columbus delivers in 1–2 days, Reno in 2–3; orders are filled from whichever can deliver first." Open **All options**: every pack's availability and *In stock in other options* come from the same numbers.
   2. **Race** at Columbus: two orders for every remaining unit at the same moment. One wins, one gets *another order got there first*.
   3. **Phone/EDI order** at Columbus after ATP hits 0: it still goes through, because an order from another channel may use safety stock; an online reservation can't.
   4. **Expire holds now**, then **Refresh** after about a minute: the TTL index deleted the hold and the change stream gave the units back.
-  5. Sell a product out at both DCs: its buy box says *Not available for delivery* and the **Add to order** button turns into *Out of stock*.
+  5. **Race** at Reno too, so both DCs are at 0: the buy box says *Not available for delivery*, **Add to order** turns into *Out of stock*, and the product disappears from *In stock in other options* on its sibling packs. "The change stream rewrote the product's summary as soon as the last DC crossed zero."
   6. **Reset this SKU**.
 - **Explain:** "One conditional update per reservation, no locks. Holds expire by themselves. And none of this is visible to the public visitor or to Harbor Lane: stock levels are restricted data for Masters."
   - → *Tech:* `inventory` (one document per DC × SKU, validator rejects negatives), `findOneAndUpdate({atp: {$gte: qty}})`, `reservations` with TTL + change-stream pre-images, `fulfillment.requiresAccount` gating `/api/availability`, `/api/delivery` and list stock.

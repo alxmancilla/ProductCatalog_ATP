@@ -38,14 +38,14 @@ Keep Presenter mode off for steps 1–5.
 2. `large bulk bottles for high-volume counting` → click **Narrow down → Package type: Bottle**.
 3. `4100001` → the SAP number without leading zeros opens the exact item.
 4. Ask *"Do you carry atorvastatin in bulk bottles, and in what counts?"* → answer with SKU citations.
-5. Public visitor → **Riverbend**: prices and availability appear, plus the reorder list and "In stock in other options".
+5. Public visitor → **Riverbend**: prices, delivery dates and availability appear, plus the reorder list, "In stock in other options" and **Add to order** (it holds the stock; **Submit order** sells it).
 6. Turn Presenter mode **on** and open *Under the hood* on one product: the document, the index definitions and the exact query that ran. With **Explain** on, rerun step 2 and point at **What just happened**: the route, the searches that ran, how they were merged, and what this buyer may see.
 
 ## Slide 4 — Why it works (1:30)
 
 - **One search box, four intents:** SKU lookup, keyword with facets, descriptive (hybrid) search, and questions.
 - **Flexible model:** one `products` collection for 7 categories, each with its own attributes and a schema validator.
-- **Prices and stock are kept separate** in `offers`, and the database itself blocks public access to them.
+- **Prices and stock are kept separate:** prices in `offers`, stock in `inventory` (one document per distribution centre and SKU). The database itself blocks public access to them.
 - **Safe by design:** clinical questions are refused, similar items are not presented as substitutes, and prices never go to the language model.
 
 ## Slide 5 — Measured results (1:30)
