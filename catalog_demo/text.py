@@ -68,7 +68,10 @@ def embedding_text(profile: dict, doc: dict) -> str:
         f"Product: {js_str(doc.get('name'))}",
         f"Category: {(cat or {}).get('label') or doc.get('category')}",
         doc.get('brandGenericDesignation') and f"Type: {doc['brandGenericDesignation']}",
-        doc.get('activeIngredient') and f"Active ingredient: {doc['activeIngredient']}",
+        doc.get('activeIngredient') and f"Generic name: {doc['activeIngredient']}",
+        doc.get('therapeuticClass') and f"Therapeutic class: {doc['therapeuticClass']}",
+        doc.get('storageCondition') and f"Storage: {doc['storageCondition']}",
+        doc.get('hazmat') == 'Yes' and 'Hazmat: hazardous material shipping rules apply',
         rest,
         doc.get('description'),
     ]

@@ -18,6 +18,8 @@
     </div>
     <div class="top-actions">
       <button id="reorderBtn" class="ghost" type="button" hidden>↻ <span id="reorderLabel">Reorder list</span></button>
+      <button id="quickBtn" class="ghost" type="button" hidden>⚡ <span id="quickLabel">Quick order</span></button>
+      <button id="cartBtn" class="ghost" type="button" hidden>🛒 <span id="cartLabel">Cart</span> <span id="cartCount" class="cart-count" aria-label="items in cart"></span></button>
       <div class="persona" id="personaBox">
         <label for="personaSelect">Demo persona <span class="tag warn">not real authentication</span></label>
         <select id="personaSelect"></select>
@@ -31,6 +33,9 @@
     <span id="ragBadge" class="badge" hidden></span>
     <label class="presenter" id="rerankSwitch" hidden title="Second-stage reranking of Smart search, Describe it and Ask (RAG) results"><input type="checkbox" id="rerankToggle" checked /> Rerank <small id="rerankModel"></small></label>
     <label class="presenter"><input type="checkbox" id="presenterToggle" /> Presenter mode</label>
+    <label class="presenter" id="explainSwitch" hidden title="Show a lesson for each tab and a step-by-step explanation of every result"><input type="checkbox" id="explainToggle" /> Explain</label>
+    <button id="glossaryBtn" class="link" type="button" hidden>Glossary</button>
+    <button id="merchBtn" class="link" type="button" hidden>Merchandising</button>
     <button id="hoodBtn" class="link" type="button" hidden>Under the hood ⟶</button>
   </div>
 
@@ -39,8 +44,9 @@
   <section class="searchbar" aria-label="Search the catalog">
     <div class="tabs" role="tablist" aria-label="Search mode (presenter)" id="modeTabs" hidden>
       <button role="tab" id="tabSmart" aria-selected="true" aria-controls="main">Smart search</button>
-      <button role="tab" id="tabKeyword" aria-selected="false" aria-controls="main">Keyword &amp; SKU</button>
+      <button role="tab" id="tabKeyword" aria-selected="false" aria-controls="main">Atlas Search <small>(lexical · SKU)</small></button>
       <button role="tab" id="tabSemantic" aria-selected="false" aria-controls="main">Describe it <small>(Vector Search)</small></button>
+      <button role="tab" id="tabVoyage" aria-selected="false" aria-controls="main">Voyage AI <small>(embed + rerank)</small></button>
       <button role="tab" id="tabAsk" aria-selected="false" aria-controls="main" hidden>Ask <small>(RAG)</small></button>
     </div>
     <form id="searchForm" class="search-row" autocomplete="off">
@@ -52,6 +58,7 @@
       <button type="submit" class="primary">Search</button>
     </form>
     <div id="examples" class="examples" aria-label="Example searches"></div>
+    <div id="lesson"></div>
   </section>
 
   <div class="layout">
@@ -66,6 +73,7 @@
       <div id="resultHeader" class="result-header"></div>
       <div id="suggestions" class="suggestions" aria-label="Suggested filters"></div>
       <div id="notice"></div>
+      <div id="explain"></div>
       <div id="answer"></div>
       <div id="results" class="grid" aria-live="polite" aria-busy="false"></div>
       <div id="pager" class="pager"></div>
@@ -80,11 +88,32 @@
     <div class="dialog-body" id="reorderBody"></div>
   </dialog>
 
+  <dialog id="merch" aria-labelledby="merchTitle" class="wide">
+    <div class="dialog-body" id="merchBody"></div>
+  </dialog>
+
+  <dialog id="quick" aria-labelledby="quickTitle" class="wide">
+    <div class="dialog-body" id="quickBody"></div>
+  </dialog>
+
+  <dialog id="cart" aria-labelledby="cartTitle" class="wide">
+    <div class="dialog-body" id="cartBody"></div>
+  </dialog>
+
   <dialog id="hood" aria-labelledby="hoodTitle" class="wide">
     <div class="dialog-body">
       <div class="dialog-head"><h2 id="hoodTitle">Under the hood</h2><button class="close" data-close aria-label="Close">×</button></div>
       <div class="tabs small" role="tablist" id="hoodTabs"></div>
+      <p id="hoodNote" class="hood-note small" hidden></p>
       <pre id="hoodPre" tabindex="0"></pre>
+    </div>
+  </dialog>
+
+  <dialog id="glossary" aria-labelledby="glossaryTitle" class="wide">
+    <div class="dialog-body">
+      <div class="dialog-head"><h2 id="glossaryTitle">Glossary</h2><button class="close" data-close aria-label="Close">×</button></div>
+      <p class="muted small">Plain-language definitions of the terms used in this demo. Dotted-underlined words elsewhere show the same definition on hover.</p>
+      <div id="glossaryBody"></div>
     </div>
   </dialog>
 

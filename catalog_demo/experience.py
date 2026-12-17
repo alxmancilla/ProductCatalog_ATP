@@ -64,6 +64,7 @@ class Experience:
     def __init__(self, profile: dict, svc, rag):
         self.profile, self.svc, self.rag = profile, svc, rag
         self.engine = svc.engine
+        self.atp = None  # set by the server when the profile has a fulfillment section (stock comes from ATP then)
         # Unfiltered category facets change only when the catalog changes: cache them (5 min) so
         # descriptive/question queries don't spend a round trip rebuilding the sidebar.
         self._facet_cache: dict[str, dict] = {}
@@ -205,12 +206,19 @@ class Experience:
         selected = next((v for v in variants if v['sku'] == sku), variants[0])
         statuses = (((profile.get('accountData') or {}).get('synthetic') or {}).get('statuses') or [])
         in_stock = statuses[0]['value'] if statuses else None
+        # With ATP, availability comes from inventory (one indexed $in query), the same source as the buy box.
+        stock = await self.atp.stock([v['sku'] for v in variants], persona) if self.atp and self.atp.enabled else {}
+        for v in variants:
+            if v['sku'] in stock:
+                v['stock'] = stock[v['sku']]
+        alternatives = ([v['sku'] for v in variants if stock.get(v['sku'], {}).get('promisable')] if stock else
+                        [v['sku'] for v in variants if (v.get('account') or {}).get('inventoryStatus') == in_stock] if allowed and in_stock else [])
         return {
             'productId': product_id, 'title': selected.get('title') or selected.get('name'), 'category': selected.get('category'),
             'categoryLabel': (cat or {}).get('label'), 'icon': (cat or {}).get('icon'),
             'documents': (cat or {}).get('documents') or [], 'attributeDefs': (cat or {}).get('attributes') or [], 'axes': axes,
             'variants': variants, 'selectedSku': selected['sku'],
-            'inStockAlternatives': [v['sku'] for v in variants if (v.get('account') or {}).get('inventoryStatus') == in_stock] if allowed and in_stock else [],
+            'inStockAlternatives': alternatives if allowed else [],
             'ordering': profile.get('ordering') or None,
             'access': access_summary(profile, persona), 'debug': r['debug'],
         }
@@ -229,7 +237,9 @@ class Experience:
         docs = await self.engine.by_skus([i['sku'] for i in lst['items']])  # one indexed $in query on _id
         shaped = await self.svc.shape_all([{'doc': d} for d in docs], persona)
         by_sku = {i['sku']: i for i in lst['items']}
-        items = sorted(({**p, 'history': by_sku.get(p['sku'])} for p in shaped), key=lambda p: -p['history']['timesOrdered'])
+        stock = await self.atp.stock([p['sku'] for p in shaped], persona) if self.atp and self.atp.enabled else {}
+        items = sorted(({**p, 'history': by_sku.get(p['sku']), **({'stock': stock[p['sku']]} if p['sku'] in stock else {})} for p in shaped),
+                       key=lambda p: -p['history']['timesOrdered'])
         return {'available': True, 'label': cfg['label'], 'source': lst.get('source'), 'accountId': persona['accountId'],
                 'items': items, 'access': access_summary(profile, persona)}
 

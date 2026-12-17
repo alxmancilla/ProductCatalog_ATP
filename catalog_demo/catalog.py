@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from typing import Mapping
 
 from . import audit
+from .merch import rule_key
 from .access import access_summary, can_see_account_fields, resolve_persona, shape_product
 from .embed import check_embedding_compatibility, create_embedder, create_reranker
 from .engines.mock import create_mock_engine
@@ -59,6 +60,8 @@ class CatalogService:
         self._id_re = re.compile(f"^{cat['productIdPrefix']}-\\d+$", re.I)
         self._ext = (profile.get('sourceOfRecord') or {}).get('externalId')
         self._ext_re = re.compile(self._ext['pattern']) if self._ext else None
+        self._ndc = (cat.get('ndc') or {}).get('field')
+        self._ndc_re = re.compile(r'^\d{5}-?\d{4}-?\d{2}$') if self._ndc else None
         atlas = mode == 'atlas'
         self._status = {
             'mode': mode,
@@ -102,12 +105,28 @@ class CatalogService:
 
     def is_identifier(self, q: str) -> bool:
         t = q.strip()
-        return bool(self._sku_re.search(t) or self._id_re.search(t) or (self._ext_re and self._ext_re.search(t)))
+        return bool(self._sku_re.search(t) or self._id_re.search(t) or (self._ext_re and self._ext_re.search(t))
+                    or (self._ndc_re and self._ndc_re.search(t)))
 
     def normalize_id(self, q: str) -> str:
         """Canonical form: upper-case SKU/product IDs; SAP-style numeric IDs are zero-padded (users often omit leading zeros)."""
         t = q.strip().upper()
         return t.rjust(self._ext['padTo'], '0') if self._ext_re and self._ext_re.search(t) else t
+
+    def identifier_values(self, q: str) -> dict:
+        """The value to look for in each identifier field. One input can mean several things: a bare 11-digit number may be
+        an NDC typed without dashes or a SAP material number without its leading zeros, so each field gets its own form."""
+        t = q.strip().upper()
+        out = {}
+        for f in self.profile['identifierFields']:
+            if self._ext and f == self._ext['field']:
+                out[f] = self.normalize_id(t)
+            elif f == self._ndc:
+                digits = t.replace('-', '')
+                out[f] = f'{digits[:5]}-{digits[5:9]}-{digits[9:]}' if self._ndc_re.search(t) else t
+            else:
+                out[f] = t
+        return out
 
     async def _category_counts_cached(self) -> dict:
         """Cached category counts drive vector-search planning (refreshed every 5 minutes)."""
@@ -181,7 +200,7 @@ class CatalogService:
                  'ms': round((time.monotonic() - started) * 1000)})
 
     async def _identifier_lookup(self, id_: str, persona: dict) -> dict:
-        r = await self.engine.find_by_identifier(self.normalize_id(id_))
+        r = await self.engine.find_by_identifier(self.identifier_values(id_))
         return {
             'kind': 'identifier', 'query': id_, 'total': len(r['items']),
             'items': await self.shape_all([{'doc': d, 'score': None} for d in r['items']], persona),
@@ -195,12 +214,20 @@ class CatalogService:
         persona = resolve_persona(self.profile, persona)
         if q and self.is_identifier(q):
             return await self._identifier_lookup(q, persona)
-        r = await self.engine.keyword_search(q=q, category=category, filters=filters or {}, page=page, page_size=24, after=after)
+        # Merchandiser pins for this exact query (a search_rules document), applied inside $search.
+        rule = await self.engine.get_search_rule(rule_key(q)) if q and hasattr(self.engine, 'get_search_rule') else None
+        pins = (rule or {}).get('pins') or []
+        r = await self.engine.keyword_search(q=q, category=category, filters=filters or {}, page=page, page_size=24, after=after, pins=pins)
+        items = await self.shape_all(r['items'], persona)
+        for i in items:
+            if i.get('productId') in pins:
+                i['pinned'] = True
         return {'kind': 'keyword', 'query': q, 'total': r['total'], 'totalIsLowerBound': bool(r.get('totalIsLowerBound')),
                 'familyTotal': r.get('familyTotal'), 'familyTotalIsLowerBound': r.get('familyTotalIsLowerBound'), 'page': page,
                 'nextPageToken': r.get('nextPageToken'),
-                'items': await self.shape_all(r['items'], persona), 'facets': r['facets'],
-                'access': access_summary(self.profile, persona), 'debug': r['debug']}
+                'items': items, 'facets': r['facets'],
+                'access': access_summary(self.profile, persona),
+                'debug': {**r['debug'], **({'merchandising': {'rule': rule_key(q), 'pins': pins, 'collection': 'search_rules'}} if pins else {})}}
 
     async def autocomplete(self, q: str | None) -> dict:
         q = (q or '').strip()
@@ -257,6 +284,60 @@ class CatalogService:
                       **({'rerank': rerank_debug} if rerank_debug else {})},
             'note': 'Similarity is a discovery signal only. It does not establish equivalence, substitutability, clinical suitability, '
                     'compatibility or safety. Verify SKU and attributes.',
+        }
+
+    def voyage_models(self) -> dict:
+        """The Voyage AI models behind semantic discovery, and the active vector index definition."""
+        auto = self.auto_embedding
+        active = getattr(self.engine, 'active_indexes', None) or {}
+        e = self.embedder
+        return {
+            'embeddingMode': 'atlas' if auto else 'app',
+            'embedding': {
+                'model': (active.get('vectorModel') if auto else None) or getattr(e, 'model', e.id),
+                'queryModel': None if auto else getattr(e, 'query_model', None),
+                'dims': e.dims, 'simulated': bool(e.simulated) and not auto,
+                'embeddedBy': ('MongoDB Atlas (Automated Embedding: documents on write, queries at search time)' if auto
+                               else 'this app (Voyage AI API) before writing to MongoDB' if not e.simulated
+                               else 'this app (SIMULATED local hashing; no Voyage AI key)'),
+            },
+            'reranker': {'model': self.reranker.model, 'candidatesFactor': self._rerank_depth} if self.reranker else None,
+            'vectorIndex': {'name': active.get('vector'),
+                            'definition': vector_index_definition(self.profile, e.dims, mode='atlas' if auto else 'app',
+                                                                  model=active.get('vectorModel') if auto else None)},
+        }
+
+    async def voyage_compare(self, q: str = '', category: str | None = None, filters: dict | None = None,
+                             persona: str | dict | None = None, limit: int = 8) -> dict:
+        """One $vectorSearch, shown twice: first-stage (embedding similarity) order vs Voyage AI rerank order."""
+        filters = filters or {}
+        persona = resolve_persona(self.profile, persona)
+        base = {'kind': 'voyage', 'query': q, 'models': self.voyage_models(), 'access': access_summary(self.profile, persona)}
+        if not q.strip():
+            return {**base, 'vector': [], 'reranked': [], 'note': 'Describe what you need to compare embedding order with rerank order.'}
+        if self._blocked_term(q):
+            return {**base, 'blocked': True, 'vector': [], 'reranked': [], 'note': self.profile['contentPolicy']['blockedMessage']}
+        started = time.monotonic()
+        query_vector, plan = await asyncio.gather(self.vector_query(q), self.vector_plan(category, filters))
+        r = await self.engine.vector_search(query_vector=query_vector, category=category, filters=filters,
+                                         limit=limit * self._rerank_depth, plan=plan)
+        vector_ms = round((time.monotonic() - started) * 1000)
+        candidates = r['items']
+        reranked, rerank_debug = await self._rerank_items(q, candidates, limit) if self.reranker else (candidates[:limit], None)
+        shaped = {i['doc']['sku']: s for i, s in zip(candidates, await self.shape_all(candidates, persona))}
+        first = {i['doc']['sku']: n + 1 for n, i in enumerate(candidates)}
+
+        def row(i, n):
+            sku = i['doc']['sku']
+            return {**shaped[sku], 'rank': n + 1, 'vectorRank': first[sku], 'similarity': to_fixed(i['score'], 4),
+                    **({'rerankScore': i['rerankScore']} if i.get('rerankScore') is not None else {})}
+        return {
+            **base, 'total': len(candidates),
+            'vector': [row(i, n) for n, i in enumerate(candidates[:limit])],
+            'reranked': [row(i, n) for n, i in enumerate(reranked)] if self.reranker else [],
+            'timings': {'vectorSearchMs': vector_ms, 'rerankMs': (rerank_debug or {}).get('ms')},
+            'debug': {**r['debug'], 'rerank': rerank_debug},
+            'note': None if self.reranker else 'No reranker configured (set VOYAGE_API_KEY; RERANK is not off) — showing first-stage order only.',
         }
 
     async def hybrid(self, q: str, category: str | None = None, filters: dict | None = None, persona: str | dict | None = None,
@@ -322,7 +403,7 @@ class CatalogService:
 
     async def product(self, sku: str, persona: str | dict | None = None) -> dict | None:
         persona = resolve_persona(self.profile, persona)
-        r = await self.engine.find_by_identifier(self.normalize_id(sku))
+        r = await self.engine.find_by_identifier(self.identifier_values(sku))
         if not r['items']:
             return None
         [shaped] = await self.shape_all([{'doc': r['items'][0]}], persona)

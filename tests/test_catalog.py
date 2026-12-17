@@ -284,3 +284,17 @@ async def test_static_files_and_errors(http):
     for path in ['/../.env', '/%2e%2e/.env', '/..%2f.env', '/%2e%2e%2fpyproject.toml']:
         r = await http.get(path)
         assert r.status_code == 404 and r.json() == {'error': 'Not found'}, path
+
+
+def test_fuzzy_one_edit():
+    from catalog_demo.engines.mock import _fuzzy_match
+    from catalog_demo.pipelines import FUZZY
+    assert FUZZY == {'maxEdits': 1, 'prefixLength': 1}
+    assert all(_fuzzy_match(q, 'tent') for q in ['tnet', 'tentt', 'tant', 'tet'])
+    assert not any(_fuzzy_match(q, 'tent') for q in ['tent', 'rent', 'etnt', 'tnte', 'tentss'])
+
+
+@pytest.mark.asyncio
+async def test_fuzzy_keyword_search(nw_svc):
+    exact = await nw_svc.search('tent')
+    assert exact['total'] and (await nw_svc.search('tnet'))['total'] and (await nw_svc.search('tentt'))['total']

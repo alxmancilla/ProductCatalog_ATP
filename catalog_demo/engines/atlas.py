@@ -8,11 +8,29 @@ import os
 from typing import Mapping
 
 from ..access import public_projection
-from ..families import FAMILIES_COLLECTION, family_key
+from ..atp import (CAPACITY_COLLECTION, RELEASES_COLLECTION, RESERVATIONS_COLLECTION, SUMMARY_FIELD as ATP_SUMMARY,
+                   collection_name as atp_collection, release_update, reserve_update, sale_update, slot_update)
+from ..cart import CART_COLLECTION, ORDERS_COLLECTION, adjust_update, checkout_update, slot_adjust
+from ..families import FAMILIES_COLLECTION, family_key, refresh_families
 from ..pipelines import (INDEX, autocomplete_pipeline, category_counts_pipeline, facet_defs, family_best_variants_pipeline, family_pipeline,
                          identifier_query, intent_results_pipeline, keyword_pipeline, keyword_results_pipeline,
                          rank_fusion_pipeline, set_active_indexes, vector_pipeline)
 from ..vectors import vector_to_array
+
+
+class _Abort(Exception):
+    """Abort a transaction with a reason (and optionally the cart line that caused it)."""
+
+    def __init__(self, reason: str, line_id: str | None = None):
+        super().__init__(reason)
+        self.reason, self.line_id = reason, line_id
+
+
+def _release_marker(hold: dict, reason: str, now) -> dict:
+    """Marks a hold as handled, so the change stream's release (which inserts the same _id) becomes a no-op."""
+    from datetime import timedelta
+    return {'_id': hold['_id'], 'sku': hold['sku'], 'locationId': hold['locationId'], 'qty': hold['qty'], 'reason': reason,
+            'releasedAt': now, 'expiresAt': now + timedelta(days=7)}
 
 
 def db_name_for(profile: dict, env: Mapping[str, str]) -> str:
@@ -66,6 +84,9 @@ class AtlasEngine:
         self.env = env
         self.hybrid_search = None
         self._refresh_task: asyncio.Task | None = None
+        self._writer_client = None
+        self._writer_db = None
+        self._stream_client = None
 
     async def _connect(self):
         from pymongo import AsyncMongoClient
@@ -109,6 +130,9 @@ class AtlasEngine:
         self.active_indexes = {**INDEX, 'source': 'defaults (no catalog_meta pointer)'}
         await self.refresh_indexes()
         self._refresh_task = asyncio.create_task(self._refresh_loop(int(env.get('INDEX_POINTER_REFRESH_MS') or 30000) / 1000))
+        sim = (env.get('INVENTORY_SIMULATION') or ('off' if (env.get('AUTH_MODE') or 'demo').lower() == 'oidc' else 'on')).lower()
+        if (profile.get('fulfillment') or {}).get('locations') and sim not in ('off', 'false', '0'):
+            await self._writer()  # connect now: a bad URI or DNS problem shows up at startup, not on the first click
         return self
 
     async def refresh_indexes(self):
@@ -137,12 +161,16 @@ class AtlasEngine:
         await self.client.close()
         if self.accountClient is not self.client:
             await self.accountClient.close()
+        if self._writer_client is not None and self._writer_client is not self.client:
+            await self._writer_client.close()
+        if self._stream_client is not None:
+            await self._stream_client.close()
 
     async def _agg(self, coll, pipeline):
         return await (await coll.aggregate(pipeline)).to_list()
 
-    async def keyword_search(self, q: str = '', category=None, filters=None, page: int = 1, page_size: int = 24, after=None, **_):
-        pipeline = keyword_pipeline(self.profile, q=q, category=category, filters=filters, page=page, page_size=page_size, after=after)
+    async def keyword_search(self, q: str = '', category=None, filters=None, page: int = 1, page_size: int = 24, after=None, pins=None, **_):
+        pipeline = keyword_pipeline(self.profile, q=q, category=category, filters=filters, page=page, page_size=page_size, after=after, pins=pins)
         defs = facet_defs(self.profile, category)
         by_family = bool(family_key(self.profile))
         rows = await self._agg(self.families if by_family else self.products, pipeline)
@@ -263,6 +291,331 @@ class AtlasEngine:
 
     async def stats(self):
         return {'products': await self.products.estimated_document_count(), 'offers': await self.offers.estimated_document_count()}
+
+    # ------------------------------ inventory (ATP) ------------------------------
+
+    @property
+    def stock_db(self):
+        """Where stock is read from. With `fulfillment.requiresAccount` (stock is restricted data, e.g. Masters) the
+        account client reads it, so the public database user needs no access to inventory or holds at all."""
+        return self.account_db if (self.profile.get('fulfillment') or {}).get('requiresAccount') else self.db
+
+    @property
+    def inventory(self):
+        return self.stock_db[atp_collection(self.profile)]
+
+    async def _writer(self):
+        """Inventory writes (simulated POS sales / reservations) use a write-capable user, connected at startup.
+        In production this is the order/inventory service, not the catalog app."""
+        if self._writer_db is None:
+            from pymongo import AsyncMongoClient
+            uri = self.env.get('MONGODB_URI_INVENTORY') or self.env.get('MONGODB_URI_WRITER') or self.env.get('MONGODB_URI')
+            if not uri:
+                raise RuntimeError('Inventory simulation needs MONGODB_URI_INVENTORY, MONGODB_URI_WRITER or MONGODB_URI')
+            if uri == (self.env.get('MONGODB_URI_PUBLIC') or self.env.get('MONGODB_URI')):
+                # Single-user setup: reuse the app's connection (no second pool, no second DNS/SRV lookup).
+                self._writer_client = self.client
+            else:
+                self._writer_client = AsyncMongoClient(uri, appname='catalog-discovery-inventory', **{**client_options(self.env), 'minPoolSize': 1})
+                await self._writer_client.aconnect()
+            self._writer_db = self._writer_client[db_name_for(self.profile, self.env)]
+        return self._writer_db
+
+    async def stream_db(self):
+        """Database handle for change streams, on its own client WITHOUT the per-operation timeout: a change stream is a
+        long-lived cursor that waits for events, so the API's timeoutMS would keep killing and reopening it."""
+        if self._stream_client is None:
+            from pymongo import AsyncMongoClient
+            uri = self.env.get('MONGODB_URI_INVENTORY') or self.env.get('MONGODB_URI_WRITER') or self.env.get('MONGODB_URI')
+            self._stream_client = AsyncMongoClient(uri, appname='catalog-discovery-change-streams',
+                                                   **{**client_options(self.env), 'timeoutMS': 0, 'minPoolSize': 0})
+            await self._stream_client.aconnect()
+        return self._stream_client[db_name_for(self.profile, self.env)]
+
+    async def get_inventory(self, skus: list[str]) -> dict:
+        q = {'sku': {'$in': skus}}
+        rows = await self.inventory.find(q).to_list()
+        return {'items': rows, 'debug': {'executedBy': 'MongoDB Atlas (indexed find on inventory.sku)', 'find': q}}
+
+    async def _transaction(self, txn):
+        """Run `txn(session)` as a transaction with explicit guarantees: snapshot reads, majority writes, primary.
+        with_transaction retries transient write conflicts (two shoppers on one document) within the client timeout."""
+        from pymongo import ReadPreference, WriteConcern
+        from pymongo.read_concern import ReadConcern
+        async with self._writer_client.start_session() as session:
+            return await session.with_transaction(txn, read_concern=ReadConcern('snapshot'),
+                                                  write_concern=WriteConcern('majority'), read_preference=ReadPreference.PRIMARY)
+
+    async def reserve(self, sku: str, location_id: str, qty: int, slot: dict | None = None, hold: dict | None = None,
+                      cart: dict | None = None) -> dict:
+        from pymongo import ReturnDocument
+        from pymongo.errors import DuplicateKeyError
+        flt, update = reserve_update(qty)
+        flt = {'_id': f'{location_id}:{sku}', **flt}
+        db = await self._writer()
+        inv = db[atp_collection(self.profile)]
+        if slot and qty > slot['limit']:
+            return {'failed': 'capacity'}
+        sflt, supd = slot_update(slot, qty) if slot else (None, None)
+        cflt = cupd = None
+        if cart:
+            # Bounded cart: the filter only matches while the cart has room; a full cart makes the upsert's insert collide
+            # on _id (duplicate key) — the same trick as the pickup slots.
+            base = {k: v for k, v in cart['base'].items() if k != '_id'}
+            cflt = {'_id': cart['_id'], f"items.{cart['maxItems'] - 1}": {'$exists': False}}
+            cupd = {'$push': {'items': cart['line']}, '$set': {'updatedAt': cart['line']['addedAt'], 'expiresAt': cart['expiresAt']},
+                    '$setOnInsert': base}
+
+        async def txn(session):
+            doc = await inv.find_one_and_update(flt, update, return_document=ReturnDocument.AFTER, session=session)
+            if not doc:
+                raise _Abort('stock')
+            if hold:
+                await db[RESERVATIONS_COLLECTION].insert_one(hold, session=session)
+            cap = None
+            if slot:
+                try:
+                    cap = await db[CAPACITY_COLLECTION].find_one_and_update(sflt, supd, upsert=True, return_document=ReturnDocument.AFTER,
+                                                                            session=session)
+                except DuplicateKeyError:
+                    raise _Abort('capacity') from None
+            if cart:
+                try:
+                    await db[CART_COLLECTION].update_one(cflt, cupd, upsert=True, session=session)
+                except DuplicateKeyError:
+                    raise _Abort('cartFull') from None
+            return doc, cap
+
+        # Stock, the hold, today's pickup slot (and the cart line) change together or not at all.
+        try:
+            doc, cap = await self._transaction(txn)
+        except _Abort as e:
+            return {'failed': e.reason}
+        ops = [{'findOneAndUpdate': {'collection': inv.name, 'filter': flt, 'update': update}}]
+        if hold:
+            ops.append({'insertOne': {'collection': RESERVATIONS_COLLECTION, 'document': {**hold, 'createdAt': '…', 'expiresAt': '…'}}})
+        if slot:
+            ops.append({'findOneAndUpdate': {'collection': CAPACITY_COLLECTION, 'filter': sflt, 'update': supd, 'upsert': True}})
+        if cart:
+            ops.append({'updateOne': {'collection': CART_COLLECTION, 'filter': cflt, 'update': {**cupd, '$push': {'items': {'lineId': cart['line']['lineId'], '…': '…'}}},
+                                      'upsert': True}})
+        return {'doc': doc, 'slot': {'used': cap['used'], 'limit': cap['limit']} if cap else None, 'operation': {'transaction': ops}}
+
+    async def get_holds(self, sku: str) -> list[dict]:
+        return await self.stock_db[RESERVATIONS_COLLECTION].find({'sku': sku}).to_list()
+
+    async def expire_holds(self, sku: str) -> dict:
+        """Move this SKU's holds into the past; the TTL monitor deletes them and the change stream releases them."""
+        from datetime import datetime, timedelta, timezone
+        db = await self._writer()
+        r = await db[RESERVATIONS_COLLECTION].update_many({'sku': sku}, {'$set': {'expiresAt': datetime.now(timezone.utc) - timedelta(seconds=1)}})
+        return {'scheduled': r.modified_count}
+
+    async def clear_holds(self, sku: str) -> None:
+        """Remove holds WITHOUT releasing them (demo reset rewrites the inventory anyway). They're marked first, so the
+        change stream (which sees the pre-image) skips them."""
+        db = await self._writer()
+        await db[RESERVATIONS_COLLECTION].update_many({'sku': sku}, {'$set': {'released': 'reset'}})
+        await db[RESERVATIONS_COLLECTION].delete_many({'sku': sku})
+
+    async def release_hold(self, hold: dict) -> bool:
+        """Give a hold's units and pickup slot back, exactly once: a marker document keyed by the hold's _id is inserted
+        in the same transaction, so a redelivered change event hits a duplicate key and changes nothing."""
+        from datetime import datetime, timedelta, timezone
+        from pymongo.errors import DuplicateKeyError
+        db = await self._writer()
+        now = datetime.now(timezone.utc)
+
+        async def txn(session):
+            await db[RELEASES_COLLECTION].insert_one({'_id': hold['_id'], 'sku': hold['sku'], 'locationId': hold['locationId'],
+                                                      'qty': hold['qty'], 'releasedAt': now, 'expiresAt': now + timedelta(days=7)},
+                                                     session=session)
+            await db[atp_collection(self.profile)].update_one({'_id': f"{hold['locationId']}:{hold['sku']}"}, release_update(hold['qty']),
+                                                              session=session)
+            if hold.get('slotId'):
+                await db[CAPACITY_COLLECTION].update_one({'_id': hold['slotId'], 'used': {'$gte': hold['qty']}},
+                                                         {'$inc': {'used': -hold['qty']}}, session=session)
+        try:
+            await self._transaction(txn)
+            return True
+        except DuplicateKeyError:
+            return False
+
+    async def get_summary(self, sku: str) -> dict | None:
+        doc = await self.products.find_one({'_id': sku}, projection={ATP_SUMMARY: 1})
+        return (doc or {}).get(ATP_SUMMARY)
+
+    async def pos_sale(self, sku: str, location_id: str, qty: int) -> dict:
+        from pymongo import ReturnDocument
+        flt, update = {'_id': f'{location_id}:{sku}', 'onHand': {'$gte': qty}}, sale_update(qty)
+        db = await self._writer()
+        doc = await db[atp_collection(self.profile)].find_one_and_update(flt, update, return_document=ReturnDocument.AFTER)
+        return {'doc': doc, 'operation': {'findOneAndUpdate': {'filter': flt, 'update': update}}} if doc else {'failed': 'onHand'}
+
+    # ------------------------------------ merchandising ------------------------------------
+    # Search rules (pins per query) are read on the request path with the public client; synonyms are read by the
+    # Atlas Search index itself (synonym mapping on the `synonyms` collection). Edits go through the writer.
+
+    async def get_search_rule(self, key: str) -> dict | None:
+        return await self.db['search_rules'].find_one({'_id': key})
+
+    async def list_search_rules(self) -> list[dict]:
+        return await self.db['search_rules'].find({}).sort('_id', 1).to_list()
+
+    async def set_search_rule(self, key: str, query: str, pins: list[str]) -> None:
+        from datetime import datetime, timezone
+        db = await self._writer()
+        if pins:
+            await db['search_rules'].replace_one({'_id': key}, {'_id': key, 'schemaVersion': 1, 'query': query, 'pins': pins,
+                                                              'updatedAt': datetime.now(timezone.utc)}, upsert=True)
+        else:
+            await db['search_rules'].delete_one({'_id': key})
+
+    async def list_synonyms(self) -> list[dict]:
+        return await self.db['synonyms'].find({}).sort('_id', 1).to_list()
+
+    async def add_synonym(self, doc: dict) -> None:
+        db = await self._writer()
+        await db['synonyms'].insert_one(doc)
+
+    async def delete_synonym(self, syn_id: str) -> bool:
+        db = await self._writer()
+        return (await db['synonyms'].delete_one({'_id': syn_id})).deleted_count == 1
+
+    # ------------------------------------ cart & checkout ------------------------------------
+
+    async def get_cart(self, cart_id: str) -> dict | None:
+        db = await self._writer()
+        return await db[CART_COLLECTION].find_one({'_id': cart_id})
+
+    async def get_holds_by_ids(self, ids: list[str]) -> dict:
+        if not ids:
+            return {}
+        db = await self._writer()
+        return {h['_id']: h for h in await db[RESERVATIONS_COLLECTION].find({'_id': {'$in': ids}}).to_list()}
+
+    async def get_orders(self, account_id: str, limit: int = 5) -> list[dict]:
+        db = await self._writer()
+        return await db[ORDERS_COLLECTION].find({'accountId': account_id}).sort('placedAt', -1).limit(limit).to_list()
+
+    async def cart_adjust(self, cart_id: str, line: dict, delta: int, expires_at) -> dict:
+        """Change a cart line by `delta` units: hold, stock, pickup slot and cart line together, or nothing."""
+        from datetime import datetime, timezone
+        db = await self._writer()
+        now = datetime.now(timezone.utc)
+        hflt = {'_id': line['holdId'], 'expiresAt': {'$gt': now}}
+        hupd = {'$inc': {'qty': delta}, '$set': {'expiresAt': expires_at}}
+        iflt, iupd = adjust_update(delta)
+        iflt = {'_id': f"{line['locationId']}:{line['sku']}", **iflt}
+        sflt, supd = slot_adjust(line['slotId'], int(line['slotLimit']), delta) if line.get('slotId') else (None, None)
+        cflt, cupd = {'_id': cart_id, 'items.lineId': line['lineId']}, {'$inc': {'items.$.qty': delta}, '$set': {'updatedAt': now}}
+
+        async def txn(session):
+            if (await db[RESERVATIONS_COLLECTION].update_one(hflt, hupd, session=session)).matched_count != 1:
+                raise _Abort('expired')
+            if not await db[atp_collection(self.profile)].find_one_and_update(iflt, iupd, session=session):
+                raise _Abort('stock')
+            if sflt and (await db[CAPACITY_COLLECTION].update_one(sflt, supd, session=session)).matched_count != 1:
+                raise _Abort('capacity')
+            await db[CART_COLLECTION].update_one(cflt, cupd, session=session)
+
+        try:
+            await self._transaction(txn)
+        except _Abort as e:
+            return {'ok': False, 'failed': e.reason}
+        ops = [{'updateOne': {'collection': RESERVATIONS_COLLECTION, 'filter': {**hflt, 'expiresAt': {'$gt': '$$NOW'}}, 'update': {**hupd, '$set': {'expiresAt': '…'}}}},
+               {'findOneAndUpdate': {'collection': atp_collection(self.profile), 'filter': iflt, 'update': iupd}},
+               *([{'updateOne': {'collection': CAPACITY_COLLECTION, 'filter': sflt, 'update': supd}}] if sflt else []),
+               {'updateOne': {'collection': CART_COLLECTION, 'filter': cflt, 'update': {**cupd, '$set': {'updatedAt': '…'}}}}]
+        return {'ok': True, 'operation': {'transaction': ops}}
+
+    async def cart_remove(self, cart_id: str, line: dict) -> dict:
+        """Remove a line and give its units back now. The release marker makes the change stream's later release a no-op."""
+        from datetime import datetime, timezone
+        db = await self._writer()
+        now = datetime.now(timezone.utc)
+
+        async def txn(session):
+            released = False
+            hold = await db[RESERVATIONS_COLLECTION].find_one({'_id': line['holdId']}, session=session)
+            if hold:
+                if not await db[RELEASES_COLLECTION].find_one({'_id': hold['_id']}, session=session):
+                    await db[RELEASES_COLLECTION].insert_one(_release_marker(hold, 'removed from cart', now), session=session)
+                    await db[atp_collection(self.profile)].update_one({'_id': f"{hold['locationId']}:{hold['sku']}"},
+                                                                      release_update(hold['qty']), session=session)
+                    if hold.get('slotId'):
+                        await db[CAPACITY_COLLECTION].update_one({'_id': hold['slotId'], 'used': {'$gte': hold['qty']}},
+                                                                 {'$inc': {'used': -hold['qty']}}, session=session)
+                    released = True
+                await db[RESERVATIONS_COLLECTION].delete_one({'_id': hold['_id']}, session=session)
+            await db[CART_COLLECTION].update_one({'_id': cart_id}, {'$pull': {'items': {'lineId': line['lineId']}}, '$set': {'updatedAt': now}},
+                                                 session=session)
+            return released
+
+        released = await self._transaction(txn)
+        ops = [{'insertOne': {'collection': RELEASES_COLLECTION, 'document': {'_id': line['holdId'], 'reason': 'removed from cart'}}},
+               {'updateOne': {'collection': atp_collection(self.profile), 'filter': {'_id': f"{line['locationId']}:{line['sku']}"},
+                              'update': release_update(line['qty'])}},
+               {'deleteOne': {'collection': RESERVATIONS_COLLECTION, 'filter': {'_id': line['holdId']}}},
+               {'updateOne': {'collection': CART_COLLECTION, 'filter': {'_id': cart_id}, 'update': {'$pull': {'items': {'lineId': line['lineId']}}}}}]
+        return {'released': released, 'operation': {'transaction': ops if released else ops[2:]}}
+
+    async def checkout(self, cart_id: str, lines: list[dict], order: dict, now) -> dict:
+        """One transaction: every hold still valid → held units become sales → order written → cart deleted."""
+        from pymongo.errors import DuplicateKeyError
+        db = await self._writer()
+        inv = db[atp_collection(self.profile)]
+
+        async def txn(session):
+            for x in lines:
+                hold = await db[RESERVATIONS_COLLECTION].find_one({'_id': x['holdId'], 'expiresAt': {'$gt': now}}, session=session)
+                if not hold:
+                    raise _Abort('expired', x['lineId'])
+                flt, upd = checkout_update(hold['qty'])
+                if not await inv.find_one_and_update({'_id': f"{x['locationId']}:{x['sku']}", **flt}, upd, session=session):
+                    raise _Abort('stock', x['lineId'])
+                try:  # the hold is consumed, not released: mark it so the change stream on the delete below does nothing
+                    await db[RELEASES_COLLECTION].insert_one(_release_marker(hold, 'checkout', now), session=session)
+                except DuplicateKeyError:
+                    raise _Abort('expired', x['lineId']) from None
+                await db[RESERVATIONS_COLLECTION].delete_one({'_id': hold['_id']}, session=session)
+            await db[ORDERS_COLLECTION].insert_one(order, session=session)
+            await db[CART_COLLECTION].delete_one({'_id': cart_id}, session=session)
+
+        try:
+            await self._transaction(txn)
+        except _Abort as e:
+            return {'ok': False, 'failed': e.reason, 'lineId': e.line_id}
+        ops = []
+        for x in lines:
+            flt, upd = checkout_update(x['qty'])
+            ops += [{'findOne': {'collection': RESERVATIONS_COLLECTION, 'filter': {'_id': x['holdId'], 'expiresAt': {'$gt': '$$NOW'}}}},
+                    {'findOneAndUpdate': {'collection': atp_collection(self.profile), 'filter': {'_id': f"{x['locationId']}:{x['sku']}", **flt},
+                                          'update': upd}},
+                    {'insertOne': {'collection': RELEASES_COLLECTION, 'document': {'_id': x['holdId'], 'reason': 'checkout'}}},
+                    {'deleteOne': {'collection': RESERVATIONS_COLLECTION, 'filter': {'_id': x['holdId']}}}]
+        ops += [{'insertOne': {'collection': ORDERS_COLLECTION, 'document': {'_id': order['_id'], '…': '…'}}},
+                {'deleteOne': {'collection': CART_COLLECTION, 'filter': {'_id': cart_id}}}]
+        return {'ok': True, 'operation': {'transaction': ops}}
+
+    async def get_capacity(self, ids: list[str]) -> dict:
+        return {d['_id']: d for d in await self.stock_db[CAPACITY_COLLECTION].find({'_id': {'$in': ids}}).to_list()}
+
+    async def reset_capacity(self, ids: list[str]) -> None:
+        db = await self._writer()
+        await db[CAPACITY_COLLECTION].delete_many({'_id': {'$in': ids}})
+
+    async def replace_inventory(self, docs: list[dict]) -> None:
+        from pymongo import ReplaceOne
+        db = await self._writer()
+        await db[atp_collection(self.profile)].bulk_write([ReplaceOne({'_id': d['_id']}, d, upsert=True) for d in docs], ordered=False)
+
+    async def set_availability(self, sku: str, summary: dict) -> None:
+        db = await self._writer()
+        doc = await db.products.find_one_and_update({'_id': sku}, {'$set': {ATP_SUMMARY: summary}}, projection={family_key(self.profile) or '_id': 1})
+        key = family_key(self.profile)
+        if doc and key and doc.get(key):
+            await refresh_families(self.profile, db, [doc[key]])
 
 
 async def create_atlas_engine(profile: dict, env: Mapping[str, str] | None = None) -> AtlasEngine:

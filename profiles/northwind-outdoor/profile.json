@@ -8,8 +8,8 @@
     "disclaimer": "Fictional retailer and synthetic data used only to prove the demo is profile-driven."
   },
   "catalog": {
-    "targetScale": 140,
-    "defaultSeedCount": 120,
+    "targetScale": 360,
+    "defaultSeedCount": 320,
     "currency": "USD",
     "skuPrefix": "NW",
     "skuPattern": "^NW-\\d{6}$",
@@ -63,6 +63,12 @@
       "label": "Description",
       "path": "description",
       "search": 1
+    },
+    {
+      "key": "pickupStores",
+      "label": "Pickup today at",
+      "path": "availability.pickupStores",
+      "facet": true
     }
   ],
   "categories": [
@@ -150,6 +156,155 @@
       "documents": [
         "Fit guide"
       ]
+    },
+    {
+      "id": "sleeping-bags",
+      "label": "Sleeping bags",
+      "weight": 1,
+      "description": "Down and synthetic sleeping bags.",
+      "attributes": [
+        {
+          "key": "tempRating",
+          "label": "Temperature rating",
+          "facet": true,
+          "required": true,
+          "search": 2
+        },
+        {
+          "key": "fill",
+          "label": "Fill",
+          "facet": true,
+          "search": 2
+        },
+        {
+          "key": "length",
+          "label": "Length",
+          "facet": true
+        }
+      ],
+      "icon": "bag",
+      "documents": [
+        "Temperature guide"
+      ]
+    },
+    {
+      "id": "jackets",
+      "label": "Jackets",
+      "weight": 1,
+      "description": "Rain shells, puffies and wind layers.",
+      "attributes": [
+        {
+          "key": "style",
+          "label": "Style",
+          "facet": true,
+          "required": true,
+          "search": 2
+        },
+        {
+          "key": "insulation",
+          "label": "Insulation",
+          "facet": true,
+          "search": 1
+        },
+        {
+          "key": "size",
+          "label": "Size",
+          "facet": true
+        }
+      ],
+      "icon": "jacket",
+      "documents": [
+        "Size guide"
+      ]
+    },
+    {
+      "id": "cooking",
+      "label": "Stoves & cookware",
+      "weight": 1,
+      "description": "Backpacking stoves, camp stoves and pots.",
+      "attributes": [
+        {
+          "key": "kind",
+          "label": "Type",
+          "facet": true,
+          "required": true,
+          "search": 2
+        },
+        {
+          "key": "fuel",
+          "label": "Fuel",
+          "facet": true,
+          "search": 1
+        },
+        {
+          "key": "bundle",
+          "label": "Bundle",
+          "facet": true
+        }
+      ],
+      "icon": "stove",
+      "documents": [
+        "Safety instructions"
+      ]
+    },
+    {
+      "id": "water",
+      "label": "Water treatment",
+      "weight": 1,
+      "description": "Filters and purifiers.",
+      "attributes": [
+        {
+          "key": "method",
+          "label": "Method",
+          "facet": true,
+          "required": true,
+          "search": 2
+        },
+        {
+          "key": "removes",
+          "label": "Removes",
+          "search": 1
+        },
+        {
+          "key": "capacity",
+          "label": "Capacity",
+          "facet": true
+        }
+      ],
+      "icon": "drop",
+      "documents": [
+        "Maintenance guide"
+      ]
+    },
+    {
+      "id": "lighting",
+      "label": "Headlamps",
+      "weight": 1,
+      "description": "Headlamps for camp, trail and night travel.",
+      "attributes": [
+        {
+          "key": "output",
+          "label": "Brightness",
+          "facet": true,
+          "required": true,
+          "search": 1
+        },
+        {
+          "key": "power",
+          "label": "Power",
+          "facet": true,
+          "search": 1
+        },
+        {
+          "key": "color",
+          "label": "Color",
+          "facet": true
+        }
+      ],
+      "icon": "lamp",
+      "documents": [
+        "User manual"
+      ]
     }
   ],
   "identifierFields": [
@@ -166,6 +321,31 @@
       "ultralight",
       "ul",
       "lightweight"
+    ],
+    [
+      "headlamp",
+      "head torch",
+      "headlight"
+    ],
+    [
+      "stove",
+      "burner",
+      "cooker"
+    ],
+    [
+      "purifier",
+      "water filter",
+      "water treatment"
+    ],
+    [
+      "puffy",
+      "down jacket",
+      "insulated jacket"
+    ],
+    [
+      "rain jacket",
+      "rain shell",
+      "hardshell"
     ]
   ],
   "semanticHints": [
@@ -217,6 +397,72 @@
         "sleep outside",
         "camp"
       ]
+    },
+    {
+      "concept": "warmth",
+      "terms": [
+        "warm",
+        "warmth",
+        "freezing",
+        "frozen",
+        "frosty",
+        "insulated",
+        "cozy",
+        "toasty",
+        "sleeping bag",
+        "sub-zero"
+      ]
+    },
+    {
+      "concept": "night",
+      "terms": [
+        "dark",
+        "night",
+        "after dark",
+        "pre-dawn",
+        "before sunrise",
+        "headlamp",
+        "lumens",
+        "light up"
+      ]
+    },
+    {
+      "concept": "cooking",
+      "terms": [
+        "cook",
+        "boil",
+        "coffee",
+        "tea",
+        "meal",
+        "dinner",
+        "breakfast",
+        "stove",
+        "pot"
+      ]
+    },
+    {
+      "concept": "drinking",
+      "terms": [
+        "drink",
+        "drinking water",
+        "clean water",
+        "stream",
+        "river",
+        "filter",
+        "purify",
+        "safe to drink"
+      ]
+    },
+    {
+      "concept": "layer",
+      "terms": [
+        "jacket",
+        "layer",
+        "shell",
+        "puffy",
+        "wind",
+        "chill"
+      ]
     }
   ],
   "vectorFilterFields": [
@@ -224,7 +470,8 @@
     "brandGenericDesignation",
     "manufacturer",
     "handlingFlags",
-    "status"
+    "status",
+    "availability.pickupStores"
   ],
   "contentPolicy": {
     "semanticBlockedTerms": [],
@@ -263,13 +510,15 @@
       "label": "Alex (Trailhead loyalty member)",
       "role": "loyalty-member",
       "accountId": "MEM-2001",
-      "description": "Fictional loyalty member with a home store."
+      "description": "Fictional loyalty member with a home store.",
+      "homeStore": "BOU"
     }
   ],
   "visibility": {
     "publicProductFields": [
       "productId",
       "sku",
+      "listPrice",
       "name",
       "title",
       "category",
@@ -281,7 +530,8 @@
       "handlingFlags",
       "status",
       "sources",
-      "updatedAt"
+      "updatedAt",
+      "availability"
     ],
     "restrictedFields": [
       {
@@ -331,7 +581,11 @@
     "keyword": [
       "tent",
       "waterproof boots",
-      "daypack"
+      "daypack",
+      "headlamp",
+      "titanium pot",
+      "hedlamp",
+      "sleping bag"
     ],
     "sku": [
       "NW-100001"
@@ -353,6 +607,30 @@
           "anyFlag": [
             "Ultralight"
           ]
+        }
+      },
+      {
+        "query": "stay warm on a freezing night in the mountains",
+        "expect": {
+          "category": "sleeping-bags"
+        }
+      },
+      {
+        "query": "make my morning coffee at camp",
+        "expect": {
+          "category": "cooking"
+        }
+      },
+      {
+        "query": "safe drinking water from a stream",
+        "expect": {
+          "category": "water"
+        }
+      },
+      {
+        "query": "see the trail before sunrise",
+        "expect": {
+          "category": "lighting"
         }
       }
     ]
@@ -381,7 +659,9 @@
     ],
     "exampleQuestions": [
       "Which boots will keep my feet dry on wet trails?",
-      "What is your lightest tent for one person?"
+      "What is your lightest tent for one person?",
+      "How can I get clean drinking water on the trail?",
+      "What should I bring to stay warm at camp in winter?"
     ],
     "hybridWeights": {
       "vector": 0.6,
@@ -393,8 +673,88 @@
     "collapseField": "productId"
   },
   "ordering": {
-    "enabled": false,
+    "enabled": true,
     "label": "Add to cart",
-    "disabledReason": "Checkout is outside this catalog demo."
+    "cartLabel": "Cart",
+    "checkoutLabel": "Place order",
+    "disabledReason": "Add to cart is not available for this persona.",
+    "note": "Demo checkout: no payment or shipping address. Placing an order turns the held units into a sale.",
+    "maxLines": 20,
+    "cartTtlHours": 24,
+    "orderPrefix": "NW",
+    "guestCheckout": true
+  },
+  "pricing": {
+    "listPrice": {
+      "field": "listPrice",
+      "label": "Price",
+      "markup": 1.12,
+      "memberLabel": "Member price"
+    }
+  },
+  "fulfillment": {
+    "collection": "inventory",
+    "lowStockThreshold": 3,
+    "locations": [
+      {
+        "id": "BOU",
+        "name": "Boulder",
+        "type": "store",
+        "onlineEnabled": true,
+        "pickup": true,
+        "shipFrom": true,
+        "safetyStock": 2,
+        "transitDays": [
+          3,
+          5
+        ],
+        "shipCutoff": "15:00",
+        "pickupCutoff": "18:00",
+        "pickupCapacity": 3
+      },
+      {
+        "id": "DEN",
+        "name": "Denver",
+        "type": "store",
+        "onlineEnabled": true,
+        "pickup": true,
+        "shipFrom": true,
+        "safetyStock": 2,
+        "transitDays": [
+          3,
+          5
+        ],
+        "shipCutoff": "15:00",
+        "pickupCutoff": "18:00",
+        "pickupCapacity": 6
+      },
+      {
+        "id": "FTC",
+        "name": "Fort Collins",
+        "type": "store",
+        "onlineEnabled": false,
+        "pickup": true,
+        "shipFrom": false,
+        "safetyStock": 1,
+        "note": "Not yet in online selling: its stock is never promised online",
+        "pickupCutoff": "18:00"
+      },
+      {
+        "id": "SLC",
+        "name": "Salt Lake City DC",
+        "type": "warehouse",
+        "onlineEnabled": true,
+        "pickup": false,
+        "shipFrom": true,
+        "safetyStock": 0,
+        "transitDays": [
+          2,
+          4
+        ],
+        "shipCutoff": "14:00"
+      }
+    ],
+    "timezone": "America/Denver",
+    "holdMinutes": 15
   }
 }

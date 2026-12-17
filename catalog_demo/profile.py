@@ -12,7 +12,7 @@ REQUIRED = ['id', 'retailer', 'catalog', 'commonAttributes', 'categories', 'iden
 
 
 def load_profile(profile_id: str | None = None) -> dict:
-    profile_id = profile_id or os.environ.get('PROFILE') or 'masters-pharma'
+    profile_id = profile_id or os.environ.get('PROFILE') or 'northwind-outdoor'  # default profile
     d = PROFILES_DIR / profile_id
     file = d / 'profile.json'
     if not file.exists():
@@ -68,6 +68,16 @@ def validate_profile(p: dict) -> list[str]:
     for f in p['visibility'].get('restrictedFields') or []:
         if f['key'] in p['visibility']['publicProductFields']:
             problems.append(f"restricted field {f['key']} is also listed as public")
+    locs = (p.get('fulfillment') or {}).get('locations') or []
+    loc_ids = [x.get('id') for x in locs]
+    if len(set(loc_ids)) != len(loc_ids) or not all(x.get('id') and x.get('name') for x in locs):
+        problems.append('fulfillment.locations need unique id and a name')
+    pickup_ids = {x['id'] for x in locs if x.get('pickup')}
+    for persona in p['personas']:
+        if persona.get('homeStore') and persona['homeStore'] not in pickup_ids:
+            problems.append(f"persona {persona['id']} homeStore {persona['homeStore']} is not a pickup location")
+    if (p.get('ordering') or {}).get('enabled') and not locs:
+        problems.append('ordering.enabled needs fulfillment.locations (a cart reserves stock)')
     return problems
 
 
@@ -122,7 +132,8 @@ def public_profile(p: dict) -> dict:
     return {
         **rest,
         'personas': [{'id': x['id'], 'label': x['label'], 'role': x['role'], 'description': x.get('description'),
-                      'roleLabel': p['roles'][x['role']]['label'], 'accountFields': bool(p['roles'][x['role']].get('accountFields'))}
+                      'roleLabel': p['roles'][x['role']]['label'], 'accountFields': bool(p['roles'][x['role']].get('accountFields')),
+                      **({'homeStore': x['homeStore']} if x.get('homeStore') else {})}
                      for x in p['personas']],
         'accountDataSource': account.get('sourceSystem'),
         'reorder': account.get('reorder') or None,

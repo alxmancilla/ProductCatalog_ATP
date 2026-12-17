@@ -87,10 +87,10 @@
     <li><code>4100001</code> → SAP number without leading zeros opens the exact item</li>
     <li><i>“Do you carry atorvastatin in bulk bottles, and in what counts?”</i> → answer with SKU citations</li>
     <li>Public visitor → <b>Riverbend</b>: prices, availability, reorder list, “In stock in other options”</li>
-    <li>Presenter mode <b>on</b> → <i>Under the hood</i>: document, index definitions, the exact query</li>
+    <li>Presenter mode <b>on</b> → <i>Under the hood</i>: document, index definitions, the exact query · <i>Explain</i>: what just happened, step by step</li>
   </ol>
   <div class="footer"><span>Masters · Product Catalog &amp; Discovery</span><span>3 / 7</span></div>
-  <aside>Keep Presenter mode off for steps 1–5. Check the badges are green (Atlas). If amber, say results are simulated. Ask (step 4) uses a template fallback, not a real LLM — say so or skip.</aside>
+  <aside>Keep Presenter mode off for steps 1–5. Check the badges are green (Atlas). If amber, say results are simulated. Ask (step 4) needs an LLM configured; if its badge is amber it's a template answer — say so or skip.</aside>
 </section>
 
 <section>
@@ -98,7 +98,7 @@
   <div class="cols">
     <div class="card"><h3>One search box, four intents</h3>SKU lookup · keyword with facets · descriptive (hybrid) search · questions</div>
     <div class="card"><h3>Flexible model</h3>One <code>products</code> collection for 7 categories, each with its own attributes and a schema validator</div>
-    <div class="card"><h3>Prices kept separate</h3>Prices and stock live in <code>offers</code>; the database itself blocks public access</div>
+    <div class="card"><h3>Prices kept separate</h3>Prices in <code>offers</code>, stock in <code>inventory</code>; the database itself blocks public access</div>
     <div class="card"><h3>Safe by design</h3>Clinical questions refused · similar ≠ substitute · prices never sent to the language model</div>
   </div>
   <div class="footer"><span>Masters · Product Catalog &amp; Discovery</span><span>4 / 7</span></div>
@@ -127,7 +127,7 @@
     <li>Contract and GPO pricing rules</li>
     <li>Relevance tuning on real logs, and capacity sizing</li>
   </ul>
-  <p class="sub"><b>Out of scope:</b> checkout, EDI and clinical decision support</p>
+  <p class="sub"><b>Out of scope:</b> payment, invoicing, EDI and clinical decision support</p>
   <div class="footer"><span>Masters · Product Catalog &amp; Discovery</span><span>6 / 7</span></div>
   <aside>(1:30) Invite them to add items — this list becomes the pilot scope.</aside>
 </section>

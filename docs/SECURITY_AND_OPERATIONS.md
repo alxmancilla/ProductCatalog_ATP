@@ -23,8 +23,30 @@ atlas customDbRoles create catalogAccountRead --privilege "FIND@$DB.products,FIN
 # Existing roles: atlas customDbRoles update <role> --append --privilege "FIND@$DB.product_families"
 atlas dbusers create -u catalog_public_app  -p "$(openssl rand -hex 18)" --role catalogPublicRead@admin  --scope DemoCluster
 atlas dbusers create -u catalog_account_app -p "$(openssl rand -hex 18)" --role catalogAccountRead@admin --scope DemoCluster
-atlas dbusers create -u catalog_writer      -p "$(openssl rand -hex 18)" --role "readWrite@$DB,dbAdmin@$DB" --scope DemoCluster
 ```
+
+**Adding a second profile's database** (e.g. `PROFILE=northwind-outdoor` → `catalog_demo_northwind_outdoor`). Each profile has its own database, so existing users get `Unauthorized` on it until you extend their roles:
+```bash
+DB2=catalog_demo_northwind_outdoor
+atlas customDbRoles update catalogPublicRead  --append --privilege "FIND@$DB2.products,FIND@$DB2.product_families,FIND@$DB2.catalog_meta"
+atlas customDbRoles update catalogAccountRead --append --privilege "FIND@$DB2.products,FIND@$DB2.product_families,FIND@$DB2.offers,FIND@$DB2.account_lists,FIND@$DB2.catalog_meta"
+# --role replaces the user's roles, so list both databases:
+atlas dbusers update catalog_writer --role "readWrite@$DB,dbAdmin@$DB,readWrite@$DB2,dbAdmin@$DB2"
+```
+With a single `MONGODB_URI` user, give that user `readWrite` + `dbAdmin` on `$DB2`. Then run `PROFILE=northwind-outdoor uv run scripts/seed.py` and `create_indexes.py`.
+
+**Inventory (ATP) on Northwind.** The storefront reads `inventory`, `pickup_capacity` and (presenter view) `reservations`, so add `FIND@$DB2.inventory,FIND@$DB2.pickup_capacity,FIND@$DB2.reservations` to both `catalogPublicRead` and `catalogAccountRead`. The simulation and the change-stream worker write to `inventory`, `pickup_capacity`, `reservations`, `reservation_releases` (in transactions), `products`, `product_families` and `catalog_meta` (resume tokens), and open change streams on `inventory` and `reservations`, through `MONGODB_URI_INVENTORY` (falls back to `MONGODB_URI_WRITER`). For a tighter boundary, give it its own role:
+```bash
+atlas customDbRoles create catalogInventorySim --privilege "FIND@$DB2.inventory,UPDATE@$DB2.inventory,INSERT@$DB2.inventory,CHANGE_STREAM@$DB2.inventory,FIND@$DB2.pickup_capacity,UPDATE@$DB2.pickup_capacity,INSERT@$DB2.pickup_capacity,REMOVE@$DB2.pickup_capacity,FIND@$DB2.reservations,INSERT@$DB2.reservations,UPDATE@$DB2.reservations,REMOVE@$DB2.reservations,CHANGE_STREAM@$DB2.reservations,INSERT@$DB2.reservation_releases,FIND@$DB2.products,UPDATE@$DB2.products,FIND@$DB2.product_families,UPDATE@$DB2.product_families,INSERT@$DB2.product_families,REMOVE@$DB2.product_families,FIND@$DB2.catalog_meta,UPDATE@$DB2.catalog_meta,INSERT@$DB2.catalog_meta"
+```
+**Stock on Masters (restricted).** With `fulfillment.requiresAccount: true`, the app reads `inventory`, `reservations` and `pickup_capacity` through the **account** client, so only `catalogAccountRead` needs `FIND@$DB.inventory,FIND@$DB.reservations,FIND@$DB.pickup_capacity`; `catalogPublicRead` gets no access to stock at all, and the database enforces that boundary like it does for prices. (The coarse `availability` summary on product documents stays readable by the public user but is never returned to public personas.) The simulation, cart and change-stream writes use the inventory writer role below with `$DB` in place of `$DB2`.
+
+**Merchandising (both profiles).** Each keyword search reads its pin rule, so `catalogPublicRead` needs `FIND@$DB.search_rules` (and `$DB2`). Edits to `synonyms` and `search_rules` go through the writer (`INSERT,REMOVE@….synonyms`, `FIND,INSERT,UPDATE,REMOVE@….search_rules`). The endpoints are on with demo personas and off with `AUTH_MODE=oidc` unless `MERCHANDISING=on`; in production they need their own business-user authorisation. Guest carts (Northwind) are identified only by a random browser token: fine for a demo, not an account.
+
+**Cart and checkout (both profiles).** The cart endpoints run through the same inventory writer and also read and write `carts` and `orders`, and insert `reservation_releases` markers on remove and checkout. Add to that role: `FIND@$DB2.carts,INSERT@$DB2.carts,UPDATE@$DB2.carts,REMOVE@$DB2.carts,FIND@$DB2.orders,INSERT@$DB2.orders,FIND@$DB2.reservation_releases`. Masters now has `inventory`, `reservations`, `pickup_capacity` and these collections too (`$DB` instead of `$DB2`). The public and account roles don't need them: only entitled personas reach the cart, and only through the writer. `CART=off` removes the cart write endpoints.
+
+Enabling pre-images on `reservations` (`collMod … changeStreamPreAndPostImages`) is done by `seed.py` with the writer (`dbAdmin`). In production the change-stream worker runs as its own process with this role, not inside the web app.
+Set `INVENTORY_SIMULATION=off` to remove the write endpoints entirely.
 
 **Production notes:**
 - **One role pair per retailer database.** Custom roles name specific collections.

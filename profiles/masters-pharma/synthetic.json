@@ -208,7 +208,10 @@
       "descriptionTemplate": "Generic {activeIngredient} {attributes.strength} {attributes.dosageForm} supplied as {attributes.packageDescription} by {manufacturer} (fictional labeler).",
       "defaults": {
         "brand": "Generic",
-        "brandGenericDesignation": "Generic"
+        "brandGenericDesignation": "Generic",
+        "hazmat": "No",
+        "storageCondition": "Room temperature (20–25 °C)",
+        "obc": "AB"
       },
       "poolOrder": [
         "strength",
@@ -235,7 +238,8 @@
                 "40 mg"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Cardiovascular"
         },
         {
           "activeIngredient": "Lisinopril",
@@ -252,7 +256,8 @@
                 "20 mg"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Cardiovascular"
         },
         {
           "activeIngredient": "Metformin hydrochloride",
@@ -269,7 +274,8 @@
                 "1000 mg"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Diabetes"
         },
         {
           "activeIngredient": "Amoxicillin",
@@ -286,7 +292,8 @@
                 "875 mg"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Antibiotics"
         },
         {
           "activeIngredient": "Omeprazole",
@@ -303,7 +310,8 @@
                 "40 mg"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Gastrointestinal"
         },
         {
           "activeIngredient": "Sertraline hydrochloride",
@@ -320,7 +328,8 @@
                 "100 mg"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Mental health"
         },
         {
           "activeIngredient": "Levothyroxine sodium",
@@ -337,7 +346,9 @@
                 "100 mcg"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Thyroid",
+          "obc": "AB1"
         },
         {
           "activeIngredient": "Amlodipine besylate",
@@ -354,7 +365,8 @@
                 "10 mg"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Cardiovascular"
         },
         {
           "activeIngredient": "Gabapentin",
@@ -371,7 +383,8 @@
                 "400 mg"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Neurology"
         },
         {
           "activeIngredient": "Losartan potassium",
@@ -388,7 +401,8 @@
                 "100 mg"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Cardiovascular"
         }
       ],
       "titleTemplate": "{activeIngredient} {attributes.strength} {attributes.dosageForm}"
@@ -397,7 +411,10 @@
       "nameTemplate": "{brand} ({activeIngredient}) {attributes.dosageForm} {attributes.strength} — {attributes.packageDescription}",
       "descriptionTemplate": "{brand} brand {activeIngredient} {attributes.strength} {attributes.dosageForm}, {attributes.packageDescription}. Fictional brand from {manufacturer}.",
       "defaults": {
-        "brandGenericDesignation": "Brand"
+        "brandGenericDesignation": "Brand",
+        "hazmat": "No",
+        "storageCondition": "Room temperature (20–25 °C)",
+        "obc": "AB"
       },
       "poolOrder": [
         "strength",
@@ -424,7 +441,8 @@
                 "40 mg"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Cardiovascular"
         },
         {
           "brand": "Cardiquell",
@@ -443,7 +461,8 @@
                 "10 mg"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Cardiovascular"
         },
         {
           "brand": "Glucanor",
@@ -462,7 +481,8 @@
                 "1000 mg"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Diabetes"
         },
         {
           "brand": "Gastrelle",
@@ -481,7 +501,8 @@
                 "40 mg"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Gastrointestinal"
         },
         {
           "brand": "Thyrovance",
@@ -500,7 +521,9 @@
                 "100 mcg"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Thyroid",
+          "obc": "AB1"
         },
         {
           "brand": "Serenvia",
@@ -519,7 +542,8 @@
                 "100 mg"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Mental health"
         },
         {
           "brand": "Neurolith",
@@ -538,7 +562,8 @@
                 "400 mg"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Neurology"
         },
         {
           "brand": "Vasolarin",
@@ -557,7 +582,8 @@
                 "100 mg"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Cardiovascular"
         }
       ],
       "titleTemplate": "{brand} ({activeIngredient}) {attributes.strength} {attributes.dosageForm}"
@@ -567,7 +593,10 @@
       "descriptionTemplate": "Over-the-counter {activeIngredient} {attributes.strength} {attributes.dosageForm} from {manufacturer} (fictional store-brand supplier), {attributes.packageDescription}.",
       "defaults": {
         "brandGenericDesignation": "Store brand",
-        "brand": "Masters Select"
+        "brand": "Masters Select",
+        "hazmat": "No",
+        "storageCondition": "Room temperature (20–25 °C)",
+        "obc": "Not rated (OTC monograph)"
       },
       "poolOrder": [
         "strength",
@@ -593,7 +622,8 @@
                 "200 mg coated"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Pain"
         },
         {
           "activeIngredient": "Acetaminophen",
@@ -609,7 +639,8 @@
                 "500 mg"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Pain"
         },
         {
           "activeIngredient": "Loratadine",
@@ -625,7 +656,8 @@
                 "5 mg chewable"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Allergy"
         },
         {
           "activeIngredient": "Cetirizine hydrochloride",
@@ -641,7 +673,8 @@
                 "10 mg"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Allergy"
         },
         {
           "activeIngredient": "Famotidine",
@@ -657,7 +690,8 @@
                 "20 mg"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Gastrointestinal"
         },
         {
           "activeIngredient": "Docusate sodium",
@@ -673,7 +707,8 @@
                 "250 mg"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Gastrointestinal"
         },
         {
           "activeIngredient": "Aspirin",
@@ -689,7 +724,8 @@
                 "325 mg"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Pain"
         },
         {
           "activeIngredient": "Cholecalciferol (vitamin D3)",
@@ -705,7 +741,8 @@
                 "2000 IU"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Vitamins & supplements"
         },
         {
           "activeIngredient": "Calcium carbonate",
@@ -721,7 +758,8 @@
                 "750 mg"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Gastrointestinal"
         },
         {
           "activeIngredient": "Diphenhydramine hydrochloride",
@@ -737,7 +775,8 @@
                 "50 mg"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Cold & Flu"
         }
       ],
       "titleTemplate": "{brand} {activeIngredient} {attributes.strength} {attributes.dosageForm}"
@@ -754,7 +793,11 @@
         "handlingFlags": [
           "Cold chain",
           "Do not freeze"
-        ]
+        ],
+        "hazmat": "No",
+        "storageCondition": "Refrigerated (2–8 °C)",
+        "obc": "Not applicable (biologic)",
+        "therapeuticClass": "Vaccines"
       },
       "poolOrder": [
         "presentation",
@@ -850,7 +893,10 @@
       "nameTemplate": "{brand} ({activeIngredient}) {attributes.strength} — {attributes.presentation}, {attributes.packageDescription}",
       "descriptionTemplate": "{brand} {activeIngredient} {attributes.strength} {attributes.dosageForm} as {attributes.presentation}. Storage: {attributes.storageTemperature}. Distribution: {attributes.distribution}. Fictional specialty product from {manufacturer}.",
       "defaults": {
-        "brandGenericDesignation": "Brand"
+        "brandGenericDesignation": "Brand",
+        "hazmat": "No",
+        "storageCondition": "Room temperature (20–25 °C)",
+        "obc": "Not applicable (biologic)"
       },
       "poolOrder": [
         "presentation",
@@ -913,7 +959,9 @@
                 ]
               }
             ]
-          }
+          },
+          "therapeuticClass": "Immunology",
+          "storageCondition": "Refrigerated (2–8 °C)"
         },
         {
           "brand": "Oncavex",
@@ -943,7 +991,10 @@
                 }
               }
             ]
-          }
+          },
+          "therapeuticClass": "Oncology",
+          "obc": "AP",
+          "hazmat": "Yes"
         },
         {
           "brand": "Hemora",
@@ -968,7 +1019,9 @@
                 }
               }
             ]
-          }
+          },
+          "therapeuticClass": "Hematology",
+          "storageCondition": "Refrigerated (2–8 °C)"
         },
         {
           "brand": "Dermacrest",
@@ -1004,7 +1057,9 @@
                 ]
               }
             ]
-          }
+          },
+          "therapeuticClass": "Immunology",
+          "storageCondition": "Refrigerated (2–8 °C)"
         },
         {
           "brand": "Pulmetra",
@@ -1029,7 +1084,9 @@
                 }
               }
             ]
-          }
+          },
+          "therapeuticClass": "Respiratory",
+          "storageCondition": "Refrigerated (2–8 °C)"
         },
         {
           "brand": "Nephrocel",
@@ -1062,7 +1119,9 @@
                 ]
               }
             ]
-          }
+          },
+          "therapeuticClass": "Nephrology",
+          "storageCondition": "Refrigerated (2–8 °C)"
         }
       ],
       "titleTemplate": "{brand} ({activeIngredient}) {attributes.strength} — {attributes.presentation}"
@@ -1072,7 +1131,10 @@
       "descriptionTemplate": "{activeIngredient} {attributes.strength} topical {attributes.dosageForm} in a {attributes.netContents} ({attributes.packageType}) from {manufacturer} (fictional labeler).",
       "defaults": {
         "brand": "Generic",
-        "brandGenericDesignation": "Generic"
+        "brandGenericDesignation": "Generic",
+        "hazmat": "No",
+        "storageCondition": "Room temperature (20–25 °C)",
+        "obc": "AT"
       },
       "poolOrder": [
         "strength",
@@ -1144,7 +1206,8 @@
                 "1%"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Dermatology"
         },
         {
           "activeIngredient": "Hydrocortisone",
@@ -1160,7 +1223,8 @@
                 "2.5%"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Dermatology"
         },
         {
           "activeIngredient": "Triamcinolone acetonide",
@@ -1176,7 +1240,8 @@
                 "0.1%"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Dermatology"
         },
         {
           "activeIngredient": "Triamcinolone acetonide",
@@ -1192,7 +1257,8 @@
                 "0.5%"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Dermatology"
         },
         {
           "activeIngredient": "Mupirocin",
@@ -1207,7 +1273,8 @@
                 "2%"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Antibiotics"
         },
         {
           "activeIngredient": "Clotrimazole",
@@ -1222,7 +1289,8 @@
                 "1%"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Antifungals"
         },
         {
           "activeIngredient": "Lidocaine",
@@ -1238,7 +1306,8 @@
                 "4%"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Pain"
         },
         {
           "activeIngredient": "Diclofenac sodium",
@@ -1254,7 +1323,9 @@
                 "3%"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Pain",
+          "obc": "BX"
         },
         {
           "activeIngredient": "White petrolatum",
@@ -1269,7 +1340,8 @@
                 "100%"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Dermatology"
         },
         {
           "activeIngredient": "Zinc oxide",
@@ -1285,7 +1357,8 @@
                 "40%"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Dermatology"
         },
         {
           "activeIngredient": "Bacitracin zinc",
@@ -1300,7 +1373,8 @@
                 "500 units/g"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Antibiotics"
         },
         {
           "activeIngredient": "Ketoconazole",
@@ -1315,7 +1389,8 @@
                 "2%"
               ]
             }
-          }
+          },
+          "therapeuticClass": "Antifungals"
         }
       ],
       "titleTemplate": "{activeIngredient} {attributes.strength} {attributes.dosageForm}"
@@ -1325,7 +1400,9 @@
       "descriptionTemplate": "{_line} — {attributes.supplyType} ({attributes.size}), {attributes.material}. {attributes.packageDescription}. Pharmacy supply from {manufacturer} (fictional).",
       "defaults": {
         "brandGenericDesignation": "Supply",
-        "brand": "Unbranded supply"
+        "brand": "Unbranded supply",
+        "hazmat": "No",
+        "storageCondition": "Room temperature (20–25 °C)"
       },
       "poolOrder": [
         "size",
@@ -1597,7 +1674,8 @@
                 "Swabstick"
               ]
             }
-          }
+          },
+          "hazmat": "Yes"
         },
         {
           "_line": "Insulated cold-chain shipper",

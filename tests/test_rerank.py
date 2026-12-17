@@ -118,3 +118,21 @@ async def test_rerank_switch_describe_it(masters):
     assert off['debug']['rerank'].get('skipped') and all('rerankScore' not in i['why'] for i in off['items'])
     on = await svc.semantic('unit dose tablets', limit=4)
     assert fake.seen == 12 and all('rerankScore' in i['why'] for i in on['items'])
+
+
+@pytest.mark.asyncio
+async def test_voyage_compare(northwind):
+    fake = FakeReranker()
+    svc = await create_catalog_service(northwind, ENV, reranker=fake)
+    q = northwind['discoveryExamples']['semantic'][0]['query']
+    r = await svc.voyage_compare(q, limit=4)
+    assert r['kind'] == 'voyage' and len(r['vector']) == 4 and len(r['reranked']) == 4
+    assert fake.seen == r['total'] == 12
+    assert [x['vectorRank'] for x in r['vector']] == [1, 2, 3, 4]
+    assert all('rerankScore' in x for x in r['reranked'])
+    m = r['models']
+    assert m['embeddingMode'] == 'app' and m['reranker']['model'] == 'fake'
+    assert m['vectorIndex']['definition']['fields'][0]['type'] == 'vector'
+    plain = await (await create_catalog_service(northwind, ENV, reranker=None)).voyage_compare(q, limit=4)
+    assert plain['reranked'] == [] and plain['note'] and plain['models']['reranker'] is None
+    assert (await svc.voyage_compare(''))['vector'] == []

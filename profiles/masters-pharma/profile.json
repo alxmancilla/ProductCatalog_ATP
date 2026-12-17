@@ -13,7 +13,13 @@
     "currency": "USD",
     "skuPrefix": "MP",
     "skuPattern": "^MP-\\d{6}$",
-    "productIdPrefix": "MPP"
+    "productIdPrefix": "MPP",
+    "ndc": {
+      "field": "ndc",
+      "label": "NDC",
+      "labelerPrefix": "99",
+      "note": "Fictional National Drug Codes in 5-4-2 form; the 99 labeler prefix marks them synthetic."
+    }
   },
   "commonAttributes": [
     {
@@ -32,7 +38,7 @@
     },
     {
       "key": "activeIngredient",
-      "label": "Active ingredient",
+      "label": "Generic name",
       "path": "activeIngredient",
       "search": 4,
       "autocomplete": true
@@ -56,6 +62,32 @@
       "key": "brandGenericDesignation",
       "label": "Brand / generic",
       "path": "brandGenericDesignation",
+      "facet": true
+    },
+    {
+      "key": "therapeuticClass",
+      "label": "Therapeutic class",
+      "path": "therapeuticClass",
+      "search": 3,
+      "facet": true
+    },
+    {
+      "key": "obc",
+      "label": "Orange Book code (OBC)",
+      "path": "obc",
+      "facet": true
+    },
+    {
+      "key": "hazmat",
+      "label": "Hazmat",
+      "path": "hazmat",
+      "facet": true
+    },
+    {
+      "key": "storageCondition",
+      "label": "Storage",
+      "path": "storageCondition",
+      "search": 1,
       "facet": true
     },
     {
@@ -386,7 +418,8 @@
   "identifierFields": [
     "sku",
     "productId",
-    "sapMaterialNumber"
+    "sapMaterialNumber",
+    "ndc"
   ],
   "synonyms": [
     [
@@ -543,6 +576,10 @@
     "attributes.dosageForm",
     "attributes.packageType",
     "attributes.supplyType",
+    "therapeuticClass",
+    "obc",
+    "hazmat",
+    "storageCondition",
     "status"
   ],
   "contentPolicy": {
@@ -624,6 +661,7 @@
       "productId",
       "sku",
       "sapMaterialNumber",
+      "ndc",
       "name",
       "title",
       "category",
@@ -631,6 +669,10 @@
       "brandGenericDesignation",
       "activeIngredient",
       "manufacturer",
+      "therapeuticClass",
+      "obc",
+      "hazmat",
+      "storageCondition",
       "description",
       "attributes",
       "handlingFlags",
@@ -839,7 +881,11 @@
       "ZZ_SUPPLY_TYPE": "attributes.supplyType",
       "ZZ_SIZE": "attributes.size",
       "ZZ_PACK_SIZE": "attributes.packSize",
-      "ZZ_HANDLING": "handlingFlags:list"
+      "ZZ_HANDLING": "handlingFlags:list",
+      "ZZ_THER_CLASS": "therapeuticClass",
+      "ZZ_OBC": "obc",
+      "ZZ_HAZMAT": "hazmat",
+      "ZZ_STORAGE": "storageCondition"
     },
     "assumptions": "Standard MARA/MAKT fields (MATNR, MAKTX, MTART, LVORM) plus customer Z-fields for pharmacy attributes. Field names are placeholders to validate against the customer's SAP extract."
   },
@@ -850,6 +896,7 @@
     "instructions": [
       "Answer only questions about catalog product characteristics: packaging, presentation, pack counts, strength as labeled, storage and handling, supply type, manufacturer.",
       "Never give clinical, dosing, therapeutic-equivalence, substitution or safety advice; say that this assistant cannot help with that.",
+      "You may state a product's Orange Book code (OBC) or therapeutic class exactly as listed in the catalog, but never interpret either as a recommendation to substitute one product for another.",
       "Never state or estimate prices or stock levels."
     ],
     "exampleQuestions": [
@@ -893,8 +940,59 @@
     "exactVectorThreshold": 0.05
   },
   "ordering": {
-    "enabled": false,
+    "enabled": true,
     "label": "Add to order",
-    "disabledReason": "Ordering happens in the Masters online store or via EDI — outside this catalog demo."
+    "cartLabel": "Order",
+    "checkoutLabel": "Submit order",
+    "disabledReason": "Ordering is available to verified wholesale accounts (also via EDI).",
+    "note": "Demo order: no invoicing, EDI 850/855 or DEA checks. Submitting turns the held units into a sale.",
+    "maxLines": 50,
+    "cartTtlHours": 72,
+    "orderPrefix": "MP",
+    "quickOrder": {
+      "enabled": true,
+      "label": "Quick order",
+      "hint": "One line per item: NDC or SKU, then the quantity (e.g. 99412-0001-01, 12). Paste up to 50 lines from a spreadsheet or your pharmacy system.",
+      "maxLines": 50
+    }
+  },
+  "pricing": {
+    "unitPrice": {
+      "countFrom": ["attributes.packCount", "attributes.dosesPerPackage"],
+      "unitLabelFrom": "attributes.dosageForm",
+      "defaultUnit": "unit"
+    }
+  },
+  "fulfillment": {
+    "collection": "inventory",
+    "requiresAccount": true,
+    "shipLabel": "Delivery",
+    "lowStockThreshold": 10,
+    "timezone": "America/New_York",
+    "holdMinutes": 30,
+    "locations": [
+      {
+        "id": "CMH",
+        "name": "Columbus DC",
+        "type": "warehouse",
+        "onlineEnabled": true,
+        "pickup": false,
+        "shipFrom": true,
+        "safetyStock": 2,
+        "transitDays": [1, 2],
+        "shipCutoff": "17:00"
+      },
+      {
+        "id": "RNO",
+        "name": "Reno DC",
+        "type": "warehouse",
+        "onlineEnabled": true,
+        "pickup": false,
+        "shipFrom": true,
+        "safetyStock": 2,
+        "transitDays": [2, 3],
+        "shipCutoff": "15:00"
+      }
+    ]
   }
 }
