@@ -27,7 +27,7 @@ What does **not** change: SAP remains the system of record. Atlas holds a read-o
 
 Each product carries `sources.sap = { system, materialNumber, materialType, plant, salesOrg, syncedAt }`, shown on the detail page.
 
-## 3. Sync pattern (`catalog_demo/sync/source_sync.py`, `uv run scripts/sap_sync.py`)
+## 3. Sync pattern (`catalog_demo/sync/source_sync.py`, `PROFILE=masters-pharma uv run scripts/sap_sync.py`)
 
 For each delta record:
 1. **Map** the record through the `fieldMap` and normalize `MATNR`.

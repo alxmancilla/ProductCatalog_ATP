@@ -211,6 +211,9 @@ export function explainSteps(r, mode, profile) {
   if (r.kind === 'identifier') {
     steps.push({ title: r.total ? 'Found it by key' : 'No product has this identifier', plain: r.total ? 'An equality lookup returns exactly one product or none: deterministic, no ranking, no guessing.' : 'Nothing is returned rather than a “close” guess: right for reorders.', tech: `indexed find (_id / productId / item number) · ${code(JSON.stringify(d.equivalentAtlasQuery?.find || d.find || {}))}` });
   } else if (r.kind === 'keyword') {
+    if (d.merchandising?.pins?.length) {
+      steps.push({ title: `Applied ${d.merchandising.pins.length} merchandiser pin(s) for “${q}”`, plain: 'A business user pinned these products for this search. They lead the results, but filters still decide what may appear.', tech: `rule <code>${esc(d.merchandising.rule)}</code> in ${code(d.merchandising.collection)} → constant-score <code>in</code> clause on productId inside $search` });
+    }
     if (q) {
       steps.push({ title: 'Looked up your words in the search index', plain: 'Name matches weigh more than brand or description matches; synonyms, an exact-phrase bonus and 1-typo tolerance are included.', tech: `${term('inverted', '$search')} compound.should: weighted text, phrase, ${term('fuzzy', 'fuzzy')}, ${term('autocomplete', 'autocomplete')}` });
     }

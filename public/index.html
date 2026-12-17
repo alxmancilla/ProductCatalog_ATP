@@ -18,6 +18,7 @@
     </div>
     <div class="top-actions">
       <button id="reorderBtn" class="ghost" type="button" hidden>↻ <span id="reorderLabel">Reorder list</span></button>
+      <button id="quickBtn" class="ghost" type="button" hidden>⚡ <span id="quickLabel">Quick order</span></button>
       <button id="cartBtn" class="ghost" type="button" hidden>🛒 <span id="cartLabel">Cart</span> <span id="cartCount" class="cart-count" aria-label="items in cart"></span></button>
       <div class="persona" id="personaBox">
         <label for="personaSelect">Demo persona <span class="tag warn">not real authentication</span></label>
@@ -34,6 +35,7 @@
     <label class="presenter"><input type="checkbox" id="presenterToggle" /> Presenter mode</label>
     <label class="presenter" id="explainSwitch" hidden title="Show a lesson for each tab and a step-by-step explanation of every result"><input type="checkbox" id="explainToggle" /> Explain</label>
     <button id="glossaryBtn" class="link" type="button" hidden>Glossary</button>
+    <button id="merchBtn" class="link" type="button" hidden>Merchandising</button>
     <button id="hoodBtn" class="link" type="button" hidden>Under the hood ⟶</button>
   </div>
 
@@ -84,6 +86,14 @@
 
   <dialog id="reorder" aria-labelledby="reorderTitle" class="wide">
     <div class="dialog-body" id="reorderBody"></div>
+  </dialog>
+
+  <dialog id="merch" aria-labelledby="merchTitle" class="wide">
+    <div class="dialog-body" id="merchBody"></div>
+  </dialog>
+
+  <dialog id="quick" aria-labelledby="quickTitle" class="wide">
+    <div class="dialog-body" id="quickBody"></div>
   </dialog>
 
   <dialog id="cart" aria-labelledby="cartTitle" class="wide">

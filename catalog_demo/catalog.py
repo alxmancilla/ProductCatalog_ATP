@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from typing import Mapping
 
 from . import audit
+from .merch import rule_key
 from .access import access_summary, can_see_account_fields, resolve_persona, shape_product
 from .embed import check_embedding_compatibility, create_embedder, create_reranker
 from .engines.mock import create_mock_engine
@@ -59,6 +60,8 @@ class CatalogService:
         self._id_re = re.compile(f"^{cat['productIdPrefix']}-\\d+$", re.I)
         self._ext = (profile.get('sourceOfRecord') or {}).get('externalId')
         self._ext_re = re.compile(self._ext['pattern']) if self._ext else None
+        self._ndc = (cat.get('ndc') or {}).get('field')
+        self._ndc_re = re.compile(r'^\d{5}-?\d{4}-?\d{2}$') if self._ndc else None
         atlas = mode == 'atlas'
         self._status = {
             'mode': mode,
@@ -102,12 +105,28 @@ class CatalogService:
 
     def is_identifier(self, q: str) -> bool:
         t = q.strip()
-        return bool(self._sku_re.search(t) or self._id_re.search(t) or (self._ext_re and self._ext_re.search(t)))
+        return bool(self._sku_re.search(t) or self._id_re.search(t) or (self._ext_re and self._ext_re.search(t))
+                    or (self._ndc_re and self._ndc_re.search(t)))
 
     def normalize_id(self, q: str) -> str:
         """Canonical form: upper-case SKU/product IDs; SAP-style numeric IDs are zero-padded (users often omit leading zeros)."""
         t = q.strip().upper()
         return t.rjust(self._ext['padTo'], '0') if self._ext_re and self._ext_re.search(t) else t
+
+    def identifier_values(self, q: str) -> dict:
+        """The value to look for in each identifier field. One input can mean several things: a bare 11-digit number may be
+        an NDC typed without dashes or a SAP material number without its leading zeros, so each field gets its own form."""
+        t = q.strip().upper()
+        out = {}
+        for f in self.profile['identifierFields']:
+            if self._ext and f == self._ext['field']:
+                out[f] = self.normalize_id(t)
+            elif f == self._ndc:
+                digits = t.replace('-', '')
+                out[f] = f'{digits[:5]}-{digits[5:9]}-{digits[9:]}' if self._ndc_re.search(t) else t
+            else:
+                out[f] = t
+        return out
 
     async def _category_counts_cached(self) -> dict:
         """Cached category counts drive vector-search planning (refreshed every 5 minutes)."""
@@ -181,7 +200,7 @@ class CatalogService:
                  'ms': round((time.monotonic() - started) * 1000)})
 
     async def _identifier_lookup(self, id_: str, persona: dict) -> dict:
-        r = await self.engine.find_by_identifier(self.normalize_id(id_))
+        r = await self.engine.find_by_identifier(self.identifier_values(id_))
         return {
             'kind': 'identifier', 'query': id_, 'total': len(r['items']),
             'items': await self.shape_all([{'doc': d, 'score': None} for d in r['items']], persona),
@@ -195,12 +214,20 @@ class CatalogService:
         persona = resolve_persona(self.profile, persona)
         if q and self.is_identifier(q):
             return await self._identifier_lookup(q, persona)
-        r = await self.engine.keyword_search(q=q, category=category, filters=filters or {}, page=page, page_size=24, after=after)
+        # Merchandiser pins for this exact query (a search_rules document), applied inside $search.
+        rule = await self.engine.get_search_rule(rule_key(q)) if q and hasattr(self.engine, 'get_search_rule') else None
+        pins = (rule or {}).get('pins') or []
+        r = await self.engine.keyword_search(q=q, category=category, filters=filters or {}, page=page, page_size=24, after=after, pins=pins)
+        items = await self.shape_all(r['items'], persona)
+        for i in items:
+            if i.get('productId') in pins:
+                i['pinned'] = True
         return {'kind': 'keyword', 'query': q, 'total': r['total'], 'totalIsLowerBound': bool(r.get('totalIsLowerBound')),
                 'familyTotal': r.get('familyTotal'), 'familyTotalIsLowerBound': r.get('familyTotalIsLowerBound'), 'page': page,
                 'nextPageToken': r.get('nextPageToken'),
-                'items': await self.shape_all(r['items'], persona), 'facets': r['facets'],
-                'access': access_summary(self.profile, persona), 'debug': r['debug']}
+                'items': items, 'facets': r['facets'],
+                'access': access_summary(self.profile, persona),
+                'debug': {**r['debug'], **({'merchandising': {'rule': rule_key(q), 'pins': pins, 'collection': 'search_rules'}} if pins else {})}}
 
     async def autocomplete(self, q: str | None) -> dict:
         q = (q or '').strip()
@@ -376,7 +403,7 @@ class CatalogService:
 
     async def product(self, sku: str, persona: str | dict | None = None) -> dict | None:
         persona = resolve_persona(self.profile, persona)
-        r = await self.engine.find_by_identifier(self.normalize_id(sku))
+        r = await self.engine.find_by_identifier(self.identifier_values(sku))
         if not r['items']:
             return None
         [shaped] = await self.shape_all([{'doc': r['items'][0]}], persona)

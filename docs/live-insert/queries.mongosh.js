@@ -14,6 +14,7 @@ print(`search index: ${active.search} · vector index: ${active.vector} (${activ
 // The $jsonSchema validator checks it (required fields, SKU pattern, `output` required for lighting).
 db.products.insertOne({
   _id: 'NW-100321', schemaVersion: NumberInt(1), productId: 'NWP-08032', sku: 'NW-100321',
+  listPrice: 59.95,  // public price (guests see it; members would see their offer price)
   retailerId: 'northwind-outdoor', category: 'lighting',
   name: 'Northwind Firefly Solar Lantern — Sage', title: 'Northwind Firefly Solar Lantern',
   brand: 'Northwind', brandGenericDesignation: 'Core', manufacturer: 'Cedarline',

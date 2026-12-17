@@ -79,6 +79,7 @@ async def main():
         syn = synonym_docs(profile)
         if syn:
             await db.synonyms.insert_many(syn)
+        await db.search_rules.delete_many({})  # merchandiser pins: a reseed starts clean, like the synonyms above
         # One search document per product family (keyword search/browse pages over these; see families.py).
         families = build_family_docs(profile, products)
         await db[FAMILIES_COLLECTION].delete_many({})

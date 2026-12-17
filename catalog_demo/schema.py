@@ -41,6 +41,9 @@ def build_json_schema(profile: dict) -> dict:
                 'embedding': {'bsonType': ['array', 'binData']},  # binData = BSON float32 vector (default storage)
                 'embeddingText': {'bsonType': 'string'},  # public text that is embedded (by the app or by Atlas autoEmbed)
                 **({ext['field']: {'bsonType': 'string', 'pattern': f"^\\d{{{ext['padTo']}}}$"}} if ext else {}),
+                **({ndc: {'bsonType': 'string', 'pattern': '^\\d{5}-\\d{4}-\\d{2}$'}} if (ndc := (profile['catalog'].get('ndc') or {}).get('field')) else {}),
+                **({lp: {'bsonType': ['double', 'int', 'long', 'decimal'], 'minimum': 0}}
+                   if (lp := ((profile.get('pricing') or {}).get('listPrice') or {}).get('field')) else {}),
             },
             'oneOf': [{
                 'properties': {

@@ -1,4 +1,5 @@
 import asyncio
+import re
 import copy
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -244,3 +245,92 @@ def test_concurrent_adds_never_oversell(northwind):
         assert sorted(r['ok'] for r in results) == [False, False, True]
         assert (await _inv(svc, sku, 'DEN'))['atp'] == 0
     asyncio.run(run())
+
+
+# ------------------------- guest checkout, list prices, NDC, quick order -------------------------
+
+def test_list_price_is_public_and_above_member_price(northwind):
+    g = generate_catalog(northwind)
+    offers = {o['sku']: o['price'] for o in g['offers']}
+    assert 'listPrice' in northwind['visibility']['publicProductFields']
+    assert all(p['listPrice'] > offers[p['sku']] for p in g['products'])  # members always save
+    from catalog_demo.text import embedding_text
+    assert all(str(p['listPrice']) not in embedding_text(northwind, p) for p in g['products'][:20])  # prices never embedded
+
+
+async def test_guest_checkout_at_list_price(northwind):
+    svc, _, cart = await _setup(northwind, NW_ENV)
+    guest = {**resolve_persona(northwind, 'public'), 'cartToken': 'a' * 32}
+    other = {**resolve_persona(northwind, 'public'), 'cartToken': 'b' * 32}
+    [sku] = _skus_with(northwind, lambda L: L['SLC']['atp'] >= 2)
+    assert not (await cart.add(resolve_persona(northwind, 'public'), sku, 1, 'ship'))['ok']  # no token, no cart
+    assert (await cart.add(guest, sku, 2, 'ship'))['ok']
+    c = await cart.get(guest)
+    listed = (await svc.engine.by_skus([sku]))[0]['listPrice']
+    assert c['guest'] and c['cartId'] == f"cart:guest:{'a' * 32}" and c['lines'][0]['unitPrice'] == listed and c['savings'] == 0
+    assert (await cart.get(other))['lines'] == []  # another browser, another cart
+    o = await cart.checkout(guest)
+    assert o['ok'] and o['order']['accountId'] == f"guest:{'a' * 32}" and o['order']['totals']['amount'] == round(listed * 2, 2)
+    member = resolve_persona(northwind, 'member')
+    await cart.add(member, sku, 1, 'ship')
+    m = await cart.get(member)
+    assert m['lines'][0]['unitPrice'] < m['lines'][0]['listPrice'] and m['savings'] > 0
+
+
+async def test_masters_has_no_guest_checkout(masters):
+    _, _, cart = await _setup(masters, MP_ENV)
+    guest = {**resolve_persona(masters, 'public'), 'cartToken': 'c' * 32}
+    assert (await cart.add(guest, 'MP-100001', 1, 'ship'))['reason'] == 'account'
+
+
+async def test_ndc_lookup_with_or_without_dashes(svc):
+    doc = await svc.engine.raw_document('MP-100018')
+    assert re.fullmatch(r'99\d{3}-\d{4}-\d{2}', doc['ndc'])
+    for q in (doc['ndc'], doc['ndc'].replace('-', ''), '4100018'):
+        r = await svc.search(q=q)
+        assert r['kind'] == 'identifier' and [i['sku'] for i in r['items']] == ['MP-100018'] and r['items'][0]['ndc'] == doc['ndc']
+
+
+def test_ndc_index_is_unique_and_sparse(masters):
+    from catalog_demo.pipelines import product_indexes
+    ndc = next(i for i in product_indexes(masters) if i['name'] == 'ndc')
+    assert ndc['unique'] and ndc['sparse'] and 'partialFilterExpression' not in ndc  # used for equality lookups
+
+
+def test_parse_quick_order():
+    from catalog_demo.cart import parse_quick_order
+    lines = parse_quick_order('99412-0001-01, 12\nMP-100001 3\n\nMP-100002\nnot a line at all !')
+    assert [(x.get('id'), x.get('qty')) for x in lines[:3]] == [('99412-0001-01', 12), ('MP-100001', 3), ('MP-100002', 1)]
+    assert 'error' in lines[3]
+
+
+async def test_quick_order_adds_what_can_be_held(masters):
+    svc, _, cart = await _setup(masters, MP_ENV)
+    buyer = resolve_persona(masters, 'riverbend')
+    [a, b] = _skus_with(masters, lambda L: L['CMH']['atp'] >= 3, n=2)
+    ndc_a = (await svc.engine.raw_document(a))['ndc']
+    text = f"{ndc_a}, 3\n{b} 999999\n99999-9999-99, 1\nnonsense line !"
+    r = await cart.quick_add(buyer, text, svc.identifier_values)
+    res = {x['input']: x for x in r['lines']}
+    assert r['ok'] and r['added'] == 1
+    assert res[f'{ndc_a}, 3']['ok'] and res[f'{ndc_a}, 3']['sku'] == a
+    assert not res[f'{b} 999999']['ok'] and 'can be promised' in res[f'{b} 999999']['error']
+    assert 'no active product' in res['99999-9999-99, 1']['error'] and not res['nonsense line !']['ok']
+    c = await cart.get(buyer)
+    assert [(x['sku'], x['qty']) for x in c['lines']] == [(a, 3)]
+
+
+async def test_http_guest_cart_token_and_quick_order_gating():
+    nw = await create_app(NW_ENV)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=nw['app']), base_url='http://test') as c:
+        tok = {'x-cart-token': 'd' * 32}
+        assert (await c.post('/api/cart/add', params={'sku': 'NW-100002', 'qty': 1})).status_code == 403  # no token
+        assert (await c.post('/api/cart/add', params={'sku': 'NW-100002', 'qty': 1}, headers={'x-cart-token': 'not-hex'})).status_code == 403
+        r = await c.post('/api/cart/add', params={'sku': 'NW-100002', 'qty': 1, 'mode': 'ship'}, headers=tok)
+        assert r.status_code in (200, 409) and (await c.get('/api/cart', headers=tok)).json()['guest'] is True
+        assert (await c.post('/api/cart/quick', params={'text': 'NW-100002, 1'}, headers=tok)).status_code == 404  # B2B only
+    mp = await create_app(MP_ENV)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=mp['app']), base_url='http://test') as c:
+        r = await c.post('/api/cart/quick', params={'text': 'MP-100003, 1'}, headers={'x-demo-persona': 'riverbend'})
+        assert r.status_code in (200, 409) and r.json()['lines'][0]['sku'] == 'MP-100003'
+        assert (await c.post('/api/cart/quick', params={'text': 'MP-100003, 1'}, headers={'x-cart-token': 'e' * 32})).status_code == 403

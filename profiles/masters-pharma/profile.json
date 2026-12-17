@@ -13,7 +13,13 @@
     "currency": "USD",
     "skuPrefix": "MP",
     "skuPattern": "^MP-\\d{6}$",
-    "productIdPrefix": "MPP"
+    "productIdPrefix": "MPP",
+    "ndc": {
+      "field": "ndc",
+      "label": "NDC",
+      "labelerPrefix": "99",
+      "note": "Fictional National Drug Codes in 5-4-2 form; the 99 labeler prefix marks them synthetic."
+    }
   },
   "commonAttributes": [
     {
@@ -412,7 +418,8 @@
   "identifierFields": [
     "sku",
     "productId",
-    "sapMaterialNumber"
+    "sapMaterialNumber",
+    "ndc"
   ],
   "synonyms": [
     [
@@ -654,6 +661,7 @@
       "productId",
       "sku",
       "sapMaterialNumber",
+      "ndc",
       "name",
       "title",
       "category",
@@ -940,7 +948,20 @@
     "note": "Demo order: no invoicing, EDI 850/855 or DEA checks. Submitting turns the held units into a sale.",
     "maxLines": 50,
     "cartTtlHours": 72,
-    "orderPrefix": "MP"
+    "orderPrefix": "MP",
+    "quickOrder": {
+      "enabled": true,
+      "label": "Quick order",
+      "hint": "One line per item: NDC or SKU, then the quantity (e.g. 99412-0001-01, 12). Paste up to 50 lines from a spreadsheet or your pharmacy system.",
+      "maxLines": 50
+    }
+  },
+  "pricing": {
+    "unitPrice": {
+      "countFrom": ["attributes.packCount", "attributes.dosesPerPackage"],
+      "unitLabelFrom": "attributes.dosageForm",
+      "defaultUnit": "unit"
+    }
   },
   "fulfillment": {
     "collection": "inventory",

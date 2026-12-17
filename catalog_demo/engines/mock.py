@@ -16,7 +16,7 @@ from ..embed import cosine
 from ..families import build_family_doc, build_family_docs, family_key
 from ..fusion import COLLAPSE, collapse_items
 from ..jsutil import get_path, js_str, locale_key, uniq
-from ..pipelines import (FUZZY, autocomplete_pipeline, category_counts_pipeline, facet_defs, identifier_query,
+from ..pipelines import (FUZZY, PIN_SCORE, autocomplete_pipeline, synonym_docs, category_counts_pipeline, facet_defs, identifier_query,
                          intent_results_pipeline, keyword_pipeline, keyword_results_pipeline, vector_pipeline)
 from ..profile import autocomplete_paths, search_paths
 from ..text import expand_synonyms, norm, tokenize
@@ -58,6 +58,7 @@ class MockEngine:
         self.holds: dict[str, dict] = {}
         self.released: set[str] = set()
         self.carts: dict[str, dict] = {}
+        self.search_rules: dict[str, dict] = {}
         self.orders: list[dict] = []
         paths = search_paths(profile)
         self._entry = lambda d: {'d': d, 'fields': [{'boost': p['boost'], 'toks': [t for v in _values(d, p['path']) for t in tokenize(v)]} for p in paths]}  # noqa: E731
@@ -155,10 +156,16 @@ class MockEngine:
         return {'items': hits[:limit], 'debug': {'executedBy': 'Local mock engine',
                                                  'equivalentAtlasPipeline': intent_results_pipeline(self.profile, intents, limit, category, filters)}}
 
-    async def keyword_search(self, q: str = '', category=None, filters=None, page: int = 1, page_size: int = 24, **_):
+    async def keyword_search(self, q: str = '', category=None, filters=None, page: int = 1, page_size: int = 24, pins=None, **_):
         q = q or ''
         by_family = bool(family_key(self.profile))
         hits = self._lexical_hits(q, category, filters, self.family_index if by_family else None)
+        if q.strip() and pins:  # like the constant-score `in` clause on Atlas: pinned products lead, filters still apply
+            pool = self.family_index if by_family else self.index
+            pinned = {e['d']['_id'] if by_family else e['d']['productId']: e for e in pool
+                      if (e['d']['_id'] if by_family else e['d'].get('productId')) in pins and self._matches_filters(e['d'], category, filters)}
+            rest = [h for h in hits if (h['d']['_id'] if by_family else h['d'].get('productId')) not in pinned]
+            hits = [{'d': pinned[p]['d'], 'score': PIN_SCORE} for p in pins if p in pinned] + rest
         facets = []
         for d in facet_defs(self.profile, category):
             counts: dict[str, int] = {}
@@ -212,7 +219,8 @@ class MockEngine:
 
     async def find_by_identifier(self, id_: str):
         q = identifier_query(self.profile, id_)
-        items = [d for d in self.docs if any(d.get(f) == id_ for f in self.profile['identifierFields'])]
+        want = id_ if isinstance(id_, dict) else {f: id_ for f in self.profile['identifierFields']}
+        items = [d for d in self.docs if any(d.get(f) == want[f] for f in self.profile['identifierFields'])]
         return {'items': items, 'debug': {'executedBy': 'Local mock engine', 'equivalentAtlasQuery': {'find': q}}}
 
     async def by_skus(self, skus: list[str]):
@@ -344,6 +352,36 @@ class MockEngine:
         d['updatedAt'] = datetime.now(timezone.utc)
         return {'doc': copy.deepcopy(d), 'operation': {'updateOne': {'filter': {'_id': d['_id'], 'onHand': {'$gte': qty}},
                                                                      'update': sale_update(qty)}}}
+
+    # ------------------------------ merchandising ------------------------------
+
+    async def get_search_rule(self, key: str) -> dict | None:
+        return copy.deepcopy(self.search_rules.get(key))
+
+    async def list_search_rules(self) -> list[dict]:
+        return [copy.deepcopy(r) for _, r in sorted(self.search_rules.items())]
+
+    async def set_search_rule(self, key: str, query: str, pins: list[str]) -> None:
+        if pins:
+            self.search_rules[key] = {'_id': key, 'schemaVersion': 1, 'query': query, 'pins': list(pins),
+                                      'updatedAt': datetime.now(timezone.utc)}
+        else:
+            self.search_rules.pop(key, None)
+
+    async def list_synonyms(self) -> list[dict]:
+        if not hasattr(self, 'synonym_docs'):
+            self.synonym_docs = synonym_docs(self.profile)
+        return copy.deepcopy(self.synonym_docs)
+
+    async def add_synonym(self, doc: dict) -> None:
+        await self.list_synonyms()
+        self.synonym_docs.append(copy.deepcopy(doc))
+
+    async def delete_synonym(self, syn_id: str) -> bool:
+        await self.list_synonyms()
+        n = len(self.synonym_docs)
+        self.synonym_docs = [d for d in self.synonym_docs if d['_id'] != syn_id]
+        return len(self.synonym_docs) < n
 
     # ------------------------------ cart & checkout ------------------------------
     # Validate everything first, then apply: like the Atlas transactions, a refusal changes nothing.

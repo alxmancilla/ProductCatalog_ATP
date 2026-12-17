@@ -6,6 +6,7 @@ Run:  uv run python -m catalog_demo.server     (or: uv run uvicorn catalog_demo.
 from __future__ import annotations
 
 import os
+import re
 import traceback
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -19,6 +20,7 @@ from fastapi.responses import Response
 from . import audit
 from .atp import AtpService
 from .cart import CART_PATHS, CartService
+from .merch import MERCH_PATHS, MerchService
 from .catalog import CatalogService, create_catalog_service
 from .env import PUBLIC_DIR, load_env_file
 from .experience import Experience, create_experience
@@ -43,6 +45,7 @@ class Context:
     inventory_simulation: bool = True
     watcher: object | None = None
     cart: CartService | None = None
+    merch: MerchService | None = None
 
 
 async def create_context(env: Mapping[str, str] | None = None, jwks_client=None) -> Context:
@@ -71,7 +74,14 @@ async def create_context(env: Mapping[str, str] | None = None, jwks_client=None)
     cart_on = cart.enabled and (env.get('CART') or 'on').lower() not in ('off', 'false', '0')
     svc.set_status(atp={'enabled': atp.enabled, 'simulation': simulation, 'changeStreams': bool(watcher)},
                    cart={'enabled': cart_on, 'holdMinutes': atp.hold_minutes() if cart_on else None})
-    return Context(profile, svc, rag, ux, allowed, identity, atp, simulation, watcher, cart if cart_on else None)
+    # Merchandising (synonyms, pins): a business-user tool, on with demo personas, off with real identities
+    # unless MERCHANDISING=on (it would need its own authorisation in production).
+    merch_on = (env.get('MERCHANDISING') or ('off' if identity.mode == 'oidc' else 'on')).lower() not in ('off', 'false', '0')
+    merch = MerchService(profile, svc.engine) if merch_on else None
+    if merch:
+        await merch.sync_profile()  # synonym edits made earlier on Atlas also drive the "Narrow down" suggestions
+    svc.set_status(merchandising={'enabled': merch_on})
+    return Context(profile, svc, rag, ux, allowed, identity, atp, simulation, watcher, cart if cart_on else None, merch)
 
 
 def send(code: int, body) -> Response:
@@ -126,7 +136,8 @@ def build_app(ctx: Context | None = None, env: Mapping[str, str] | None = None) 
         state = request.app.state.ctx
         allowed_write = request.method == 'POST' and (
             (request.url.path in SIMULATION_PATHS and getattr(state, 'inventory_simulation', False))
-            or (request.url.path in CART_PATHS and getattr(state, 'cart', None) is not None))
+            or (request.url.path in CART_PATHS and getattr(state, 'cart', None) is not None)
+            or (request.url.path in MERCH_PATHS and getattr(state, 'merch', None) is not None))
         if request.method != 'GET' and not allowed_write:
             return send(405, {'error': 'Read-only demo API'})
         audit_token = audit.begin(request.url.path)
@@ -262,6 +273,13 @@ def build_app(ctx: Context | None = None, env: Mapping[str, str] | None = None) 
     def _cart(request: Request) -> CartService | None:
         return c(request).cart
 
+    async def cart_persona(request: Request) -> dict:
+        """The persona plus the browser's guest-cart token (`x-cart-token`, 16–64 hex chars), used only where the
+        profile allows guest checkout. Entitled personas' carts belong to their account."""
+        token = (request.headers.get('x-cart-token') or '').strip().lower()
+        p = await persona(request)
+        return {**p, 'cartToken': token} if re.fullmatch(r'[0-9a-f]{16,64}', token) else p
+
     def _cart_status(r: dict) -> int:
         return 200 if r.get('ok') else 403 if r.get('reason') == 'account' else 400 if r.get('reason') == 'input' else 409
 
@@ -276,7 +294,7 @@ def build_app(ctx: Context | None = None, env: Mapping[str, str] | None = None) 
         cart = _cart(request)
         if not cart:
             return send(404, {'error': 'Cart is not enabled for this profile'})
-        r = await cart.get(await persona(request))
+        r = await cart.get(await cart_persona(request))
         if c(request).identity.mode == 'oidc':
             r.pop('debug', None)
         return send(200 if r.get('ok') else 403, r)
@@ -286,29 +304,64 @@ def build_app(ctx: Context | None = None, env: Mapping[str, str] | None = None) 
         cart = _cart(request)
         if not cart:
             return send(404, {'error': 'Cart is not enabled for this profile'})
-        r = await cart.orders(await persona(request))
+        r = await cart.orders(await cart_persona(request))
         return send(200 if r.get('ok') else 403, r)
 
     @app.post('/api/cart/add')
     async def cart_add(request: Request):
         qp = request.query_params
-        r = await _cart(request).add(await persona(request), (qp.get('sku') or '').strip().upper(), _qty(request),
+        r = await _cart(request).add(await cart_persona(request), (qp.get('sku') or '').strip().upper(), _qty(request),
                                      (qp.get('mode') or 'ship').strip().lower(), (qp.get('location') or '').strip().upper() or None)
         return send(_cart_status(r), r)
 
     @app.post('/api/cart/update')
     async def cart_update(request: Request):
-        r = await _cart(request).update(await persona(request), request.query_params.get('line') or '', _qty(request))
+        r = await _cart(request).update(await cart_persona(request), request.query_params.get('line') or '', _qty(request))
         return send(_cart_status(r), r)
 
     @app.post('/api/cart/remove')
     async def cart_remove(request: Request):
-        r = await _cart(request).remove(await persona(request), request.query_params.get('line') or '')
+        r = await _cart(request).remove(await cart_persona(request), request.query_params.get('line') or '')
         return send(_cart_status(r), r)
 
     @app.post('/api/cart/checkout')
     async def cart_checkout(request: Request):
-        r = await _cart(request).checkout(await persona(request))
+        r = await _cart(request).checkout(await cart_persona(request))
+        return send(_cart_status(r), r)
+
+    @app.get('/api/merch')
+    async def merch_state(request: Request):
+        m = c(request).merch
+        return send(200, await m.state()) if m else send(404, {'error': 'Merchandising is not enabled'})
+
+    @app.post('/api/merch/synonyms/add')
+    async def merch_syn_add(request: Request):
+        r = await c(request).merch.add_synonym(request.query_params.get('terms') or '')
+        return send(200 if r['ok'] else 400, r)
+
+    @app.post('/api/merch/synonyms/remove')
+    async def merch_syn_remove(request: Request):
+        r = await c(request).merch.remove_synonym(request.query_params.get('id') or '')
+        return send(200 if r['ok'] else 404, r)
+
+    @app.post('/api/merch/pin')
+    async def merch_pin(request: Request):
+        qp = request.query_params
+        r = await c(request).merch.pin(qp.get('q') or '', (qp.get('productId') or '').strip().upper(), True)
+        return send(200 if r['ok'] else 400, r)
+
+    @app.post('/api/merch/unpin')
+    async def merch_unpin(request: Request):
+        qp = request.query_params
+        r = await c(request).merch.pin(qp.get('q') or '', (qp.get('productId') or '').strip().upper(), False)
+        return send(200 if r['ok'] else 400, r)
+
+    @app.post('/api/cart/quick')
+    async def cart_quick(request: Request):
+        ctx = c(request)
+        if not (ctx.profile.get('ordering') or {}).get('quickOrder', {}).get('enabled'):
+            return send(404, {'error': 'Quick order is not enabled for this profile'})
+        r = await ctx.cart.quick_add(await cart_persona(request), request.query_params.get('text') or '', ctx.svc.identifier_values)
         return send(_cart_status(r), r)
 
     @app.get('/api/{rest:path}')

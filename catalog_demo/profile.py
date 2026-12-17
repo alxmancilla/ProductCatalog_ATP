@@ -12,7 +12,7 @@ REQUIRED = ['id', 'retailer', 'catalog', 'commonAttributes', 'categories', 'iden
 
 
 def load_profile(profile_id: str | None = None) -> dict:
-    profile_id = profile_id or os.environ.get('PROFILE') or 'masters-pharma'
+    profile_id = profile_id or os.environ.get('PROFILE') or 'northwind-outdoor'  # default profile
     d = PROFILES_DIR / profile_id
     file = d / 'profile.json'
     if not file.exists():

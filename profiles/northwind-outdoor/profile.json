@@ -518,6 +518,7 @@
     "publicProductFields": [
       "productId",
       "sku",
+      "listPrice",
       "name",
       "title",
       "category",
@@ -676,11 +677,20 @@
     "label": "Add to cart",
     "cartLabel": "Cart",
     "checkoutLabel": "Place order",
-    "disabledReason": "Sign in as a loyalty member to add to cart (members see prices).",
+    "disabledReason": "Add to cart is not available for this persona.",
     "note": "Demo checkout: no payment or shipping address. Placing an order turns the held units into a sale.",
     "maxLines": 20,
     "cartTtlHours": 24,
-    "orderPrefix": "NW"
+    "orderPrefix": "NW",
+    "guestCheckout": true
+  },
+  "pricing": {
+    "listPrice": {
+      "field": "listPrice",
+      "label": "Price",
+      "markup": 1.12,
+      "memberLabel": "Member price"
+    }
   },
   "fulfillment": {
     "collection": "inventory",

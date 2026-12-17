@@ -133,7 +133,11 @@ def _search_filter_clauses(category: str | None, filters: dict | None) -> list[d
     return clauses
 
 
-def search_operator(profile: dict, q: str | None = None, category: str | None = None, filters: dict | None = None, **_) -> dict:
+PIN_SCORE = 1000  # far above any text score, so pinned products lead; filters still decide what may appear
+
+
+def search_operator(profile: dict, q: str | None = None, category: str | None = None, filters: dict | None = None,
+                    pins: list[str] | None = None, **_) -> dict:
     flt = _search_filter_clauses(category, filters)
     if not (q or '').strip():
         return {'compound': {'filter': flt}}
@@ -147,6 +151,8 @@ def search_operator(profile: dict, q: str | None = None, category: str | None = 
     should.append({'phrase': {'query': q, 'path': [x['path'] for x in paths if x['boost'] >= 2], 'slop': 1, 'score': {'boost': {'value': 4}}}})
     should.append({'text': {'query': q, 'path': ['name', 'description'], 'fuzzy': FUZZY, 'score': {'boost': {'value': 0.5}}}})
     should.append({'autocomplete': {'query': q, 'path': 'name', 'score': {'boost': {'value': 2}}}})
+    if pins:  # merchandiser pins for this query (search_rules): a constant-score clause on the product id
+        should.append({'in': {'path': 'productId', 'value': list(pins), 'score': {'constant': {'value': PIN_SCORE}}}})
     return {'compound': {'should': should, 'minimumShouldMatch': 1, 'filter': flt}}
 
 
@@ -185,7 +191,7 @@ def family_variant_lookup(profile: dict, filters: dict | None = None, products_c
 
 
 def keyword_pipeline(profile: dict, q: str | None = None, category: str | None = None, filters: dict | None = None,
-                     page: int = 1, page_size: int = 24, after: str | None = None, **_) -> list[dict]:
+                     page: int = 1, page_size: int = 24, after: str | None = None, pins: list[str] | None = None, **_) -> list[dict]:
     """
     Results + facet counts + total in ONE round trip: $search with the facet collector, then
     $facet splits the page of documents from $$SEARCH_META (facet buckets + count).
@@ -211,7 +217,7 @@ def keyword_pipeline(profile: dict, q: str | None = None, category: str | None =
     return [
         {'$search': {
             'index': INDEX['familySearch'] if key else INDEX['search'],
-            'facet': {'operator': search_operator(profile, q=q, category=category, filters=filters), 'facets': facets},
+            'facet': {'operator': search_operator(profile, q=q, category=category, filters=filters, pins=pins), 'facets': facets},
             # lowerBound is exact up to 1,000 matches and approximate above — cheaper than an exact total.
             'count': {'type': 'lowerBound', 'threshold': 1000},
             **({} if q else {'sort': {'title': 1}}),
@@ -389,13 +395,15 @@ def rank_fusion_pipeline(profile: dict, q: str | None = None, query_vector=None,
     ]
 
 
-def identifier_query(profile: dict, id_: str) -> dict:
+def identifier_query(profile: dict, id_: str | dict) -> dict:
     """
     Exact identifier lookup: a plain indexed equality query, intentionally not a relevance query.
     `_id` is the SKU, so SKU lookups use the built-in _id index; each other identifier has its own
     B-tree index (every $or branch must be indexed to avoid a collection scan).
+    `id_` is one value for every field, or a {field: value} map (each identifier normalised its own way).
     """
-    return {'$or': [{('_id' if f == 'sku' else f): id_} for f in profile['identifierFields']], 'status': 'active'}
+    value = (lambda f: id_[f]) if isinstance(id_, dict) else (lambda f: id_)
+    return {'$or': [{('_id' if f == 'sku' else f): value(f)} for f in profile['identifierFields']], 'status': 'active'}
 
 
 def family_pipeline(profile: dict, product_id: str, account_id: str | None = None, offers_collection: str = 'offers') -> list[dict]:
@@ -430,7 +438,11 @@ def product_indexes(profile: dict) -> list[dict]:
             # Family page: equality on productId + sort by _id served by one index (no in-memory SORT).
             out.append({'key': {'productId': 1, '_id': 1}, 'name': 'productId_id'})
         else:
-            out.append({'key': {f: 1}, 'name': f, **({'unique': True} if f == ext else {})})
+            ndc = (profile['catalog'].get('ndc') or {}).get('field')
+            # NDC: unique among products that have one (a SAP-created item may not have it yet). Sparse, not partial:
+            # the planner uses a sparse index for equality lookups, but can't prove `ndc: "…"` matches a $type filter.
+            extra = ({'unique': True} if f == ext else {'unique': True, 'sparse': True} if f == ndc else {})
+            out.append({'key': {f: 1}, 'name': f, **extra})
     out.append({'key': {'status': 1, 'category': 1}, 'name': 'status_category'})
     return out
 

@@ -5,7 +5,7 @@
 > 2. **Ask about it**: grounded answers with SKU citations (RAG with Claude).
 > 3. **Get it**: **available to promise**: pickup today, delivery dates with cut-offs, store pickup capacity, and no overselling; then a **cart and checkout** that holds stock on add and sells it in one transaction.
 >
-> Short on time (≈6 min)? Do beats 1, 2, 3, 4 and 7b, and skip 5, 5b, 6, 7 and 8.
+> Short on time (≈6 min)? Do beats 1, 2, 3, 4 and 7b, and skip 2b, 5, 5b, 6, 7 and 8.
 
 ## How to use this script
 
@@ -77,6 +77,18 @@ words (1) → words fail on intent (2) → meaning (3) → meaning blurs details
 - **Show:** still on Atlas Search: `safe drinking water from a stream`, `see the trail before sunrise`, `stay warm on a freezing night in the mountains`. The lesson card's last *Try this* chip is one of these.
 - **Explain:** results are a water sandal, a trail runner, a headlamp. "Keyword search matched *water*, *trail* and *night*. It doesn't know the shopper needs a filter, a headlamp or a sleeping bag."
 - **Takeaway:** "Words are not meaning. We need a second kind of search."
+
+## 2b. Fix it without a developer: merchandising (≈1.5 min, presenter mode)
+
+- **Problem:** "Shoppers search *flashlight*; the catalog says *headlamp*. And the buyer wants this season's tent at the top for *tent*. Today both need a ticket to engineering."
+- **Show:**
+  1. Atlas Search tab: `flashlight` → *0 products*.
+  2. **Merchandising** (presenter strip) → add `flashlight, headlamp` → close → search again: headlamps (a few seconds on Atlas).
+  3. Search `tent`, then **📌 Pin for "tent"** on a card further down: it moves to the top with a 📌 badge. Pick **Footwear** with the same query: the pinned tent disappears, because filters still decide what may appear. **What just happened** lists the pin.
+  4. Remove the synonym and unpin in the Merchandising dialog.
+- **Explain:** "Synonyms are documents in a collection the search index reads; a pin is a rule document read on each search and applied inside `$search`. No code change, no re-index, no deploy."
+  - → *Tech:* `synonyms` collection behind the index's synonym mapping; `search_rules` keyed by the normalised query; a constant-score `in` clause on `productId` in `compound.should`.
+- **Takeaway:** "The business tunes search; MongoDB applies it on the next query."
 
 ## 3. Vector Search with Voyage AI embeddings (≈1.5 min)
 
@@ -177,6 +189,7 @@ words (1) → words fail on intent (2) → meaning (3) → meaning blurs details
   4. **Walk away.** **Let holds expire now**, then **Place order**: refused, no order, the other line still held. "A transaction is all or nothing. On Atlas the TTL index deletes the expired hold within about a minute and the change stream gives the units back." Click **Add again**.
   5. **Checkout.** **Place order**: the confirmation shows the order number and each line's promise. Back on the product: *On hand* −2, *Reserved* back, ATP unchanged. "Held units became a sale: they left the shelf and the reservation together. The order was written and the cart deleted, in one transaction. A marker makes sure the change stream can't give sold units back."
   6. Optional: **Race** on a product's last units from two browser windows with **Add to cart**: one gets them, the other is refused.
+  7. **Guest checkout.** Switch to **Guest shopper**: cards show the public price with *Members pay less*; the buy box offers pickup at any store or delivery. Add to cart and **Place order** at list price. Switch back to **Alex**: the same tents show the list price struck through, the member price and *save NN%*, and the cart shows the total saved. "Guests get a cart tied to their browser; members get theirs tied to the account and pay their own price."
 - → *Tech:* `carts` (one per account, `items` capped by `$jsonSchema maxItems` and by the upsert filter, TTL on `expiresAt`), `orders` (validator, `{accountId, placedAt}` index), holds in `reservations` with `cartId`, checkout = `findOne` hold (not expired) → update pipeline `onHand −qty, reserved −qty` → insert marker → delete hold, for every line → insert order → delete cart.
 - **Takeaway:** "Hold on add, sell on checkout, release on expiry: each step is one atomic write, so the cart can't oversell."
 

@@ -26,7 +26,7 @@ Every beat follows the same pattern:
 
 For a pure storefront look, leave Presenter mode off (beats 1–5 of the shopper-first flow), or untick **Explain**.
 
-**Setup:** from the repository root, run `uv run python -m catalog_demo.server` (or `DATA_MODE=atlas uv run python -m catalog_demo.server`). Open http://localhost:3000. Check the badges under the header. **Green** means it is running on Atlas. **Amber** means it is simulated. Say which one the audience is seeing. Never call amber results "Atlas Vector Search".
+**Setup:** from the repository root, run `PROFILE=masters-pharma uv run python -m catalog_demo.server` (or `PROFILE=masters-pharma DATA_MODE=atlas uv run python -m catalog_demo.server`; Northwind is the default profile, so set `PROFILE`; if your `.env` sets `MONGODB_DB`, point it at the Masters database for this run, e.g. `MONGODB_DB=catalog_demo_masters_pharma`). Open http://localhost:3000. Check the badges under the header. **Green** means it is running on Atlas. **Amber** means it is simulated. Say which one the audience is seeing. Never call amber results "Atlas Vector Search".
 
 ---
 
@@ -68,8 +68,8 @@ For a pure storefront look, leave Presenter mode off (beats 1–5 of the shopper
 ## 4. Exact SKU lookup (3:20–3:50)
 
 - **Problem:** "Reorders by item number must be deterministic."
-- **Show:** **Atlas Search** tab → `MP-100001`, then `MP-999999`.
-- **Explain:** "When the input matches the SKU pattern, the app skips relevance ranking and runs an indexed equality lookup. You get exactly one result or none. `MP-999999` returns nothing; it doesn't guess. Typing a SKU into *Describe it* also goes to exact lookup."
+- **Show:** **Atlas Search** tab → `MP-100001`, then `MP-999999`. Then the product's **NDC**, e.g. `99650-0001-08` and the same digits without dashes `99650000108`: both find Atorvastatin 10 mg. "Pharmacists order and reconcile by NDC (fictional here: the 99 labeler prefix marks them synthetic)."
+- **Explain:** "When the input matches the SKU, SAP or NDC pattern, the app skips relevance ranking and runs an indexed equality lookup. You get exactly one result or none. `MP-999999` returns nothing; it doesn't guess. Typing a SKU into *Describe it* also goes to exact lookup."
   - → *Tech:* `_id` is the SKU, so the built-in `_id` index serves it; `explain` shows 1 key / 1 document examined.
 - **Takeaway:** "Not everything should be 'smart': identifiers are exact."
 
@@ -88,9 +88,9 @@ For a pure storefront look, leave Presenter mode off (beats 1–5 of the shopper
 
 - **Problem:** "A buyer reorders 12 boxes. The stock must be theirs from the moment they add it, and only leave the shelf when they submit."
 - **Show:**
-  1. As **Riverbend**, open *Atorvastatin calcium 10 mg*. The buy box: *Delivery — arrives Thu–Fri* from the **Columbus DC** (1–2 days, cut-off 17:00 ET) or Reno (2–3 days).
+  1. As **Riverbend**, open *Atorvastatin calcium 10 mg*. The buy box: the price and **$0.08 / tablet · 100 per pack** (open *All options* to compare per-tablet prices across packs), and *Delivery — arrives Thu–Fri* from the **Columbus DC** (1–2 days, cut-off 17:00 ET) or Reno (2–3 days).
   2. Qty 12 (all of Columbus's stock on a fresh seed), **Add to order**. In the ATP table (presenter): Columbus *Reserved* +12, ATP 0, a hold that expires in 30 minutes. The buy box now promises the slower Reno DC: "the next order would come from there."
-  3. **Reorder list** → **Add** on two lines: each adds the last ordered quantity.
+  3. **Reorder list** → **Add** on two lines: each adds the last ordered quantity. Then **⚡ Quick order**: paste NDCs with quantities (one per line, e.g. from a spreadsheet), including one unknown NDC and one too-large quantity → three lines held, the other two listed with the reason. "Identifiers resolved by exact lookups, availability for every line in one query, each line held in its own transaction."
   4. Header **Order (n)**: lines, holds counting down, totals at Riverbend's prices. Switch to **Summit**: an empty order, because carts are per account. Switch back.
   5. **Submit order**: order number, lines, promise per line. Columbus *On hand* −12, *Reserved* back.
 - **Explain:** "Adding holds the stock in one transaction; submitting turns held units into a sale and writes the order in another. If a hold expired in between, the whole order is refused and nothing changes. Public visitors and Harbor Lane don't even see stock levels: availability is restricted data here."
@@ -121,7 +121,7 @@ For a pure storefront look, leave Presenter mode off (beats 1–5 of the shopper
 ### 6b. SAP as the source (optional, +40 s)
 
 - **Problem:** "SAP stays the system of record; Atlas replaces the Cosmos + Elasticsearch hop."
-- **Show:** open any product's detail page and point to **SAP material #** and the provenance line (material, type, plant, sales org, synced). Search `4100001` (no leading zeros) to show an exact lookup. In a terminal, run `uv run scripts/sap_sync.py`: an update that triggers re-embedding, an insert, a discontinue from the deletion flag, and a rejected record with a validation error.
+- **Show:** open any product's detail page and point to **SAP material #** and the provenance line (material, type, plant, sales org, synced). Search `4100001` (no leading zeros) to show an exact lookup. In a terminal, run `PROFILE=masters-pharma uv run scripts/sap_sync.py`: an update that triggers re-embedding, an insert, a discontinue from the deletion flag, and a rejected record with a validation error.
 - **Explain:** "Only changed content is re-embedded, and the search indexes follow the collection automatically."
 - **Takeaway:** "One database instead of a database plus a search engine to keep in sync."
 

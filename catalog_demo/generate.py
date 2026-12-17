@@ -49,6 +49,8 @@ def _resolve_pool(syn: dict, ref):
         for v in ref['values']:
             o = {}
             set_path(o, ref['field'], v)
+            if v in (ref.get('priceFactors') or {}):  # e.g. a 4-person tent costs more than a 1-person one
+                o['_priceFactor'] = ref['priceFactors'][v]
             out.append(o)
         return out
     raise ValueError(f'Unsupported pool definition: {ref!r}')
@@ -119,6 +121,14 @@ def _allocate(profile: dict, capacities: dict, count: int) -> dict:
 def external_id_for(profile: dict, n: int) -> str:
     ext = profile['sourceOfRecord']['externalId']
     return str(ext['start'] + n).rjust(ext['padTo'], '0')
+
+
+def ndc_for(profile: dict, n: int, manufacturer: str | None) -> str:
+    """A fictional National Drug Code in 5-4-2 form. The labeler segment follows the manufacturer (as in real NDCs);
+    product + package come from the SKU number, so every SKU's NDC is unique. The labeler prefix marks them synthetic."""
+    cfg = profile['catalog']['ndc']
+    lab = cfg.get('labelerPrefix', '99') + str(sum(map(ord, manufacturer or '')) % 1000).rjust(5 - len(cfg.get('labelerPrefix', '99')), '0')
+    return f'{lab}-{n // 10:04d}-{n % 10:02d}'
 
 
 def _sources_for(profile: dict, n: int, synced_at: datetime) -> dict:
@@ -214,11 +224,17 @@ def generate_catalog(profile: dict, count: int | None = None, seed: int = 42) ->
             })
             if ext:
                 doc[ext['field']] = external_id_for(profile, n)
+            if (profile['catalog'].get('ndc') or {}).get('field'):
+                doc[profile['catalog']['ndc']['field']] = ndc_for(profile, n, doc.get('manufacturer'))
+            base_price = (family.get('_basePrice') or 10) * (rec.get('_price') or 1)
+            list_cfg = (profile.get('pricing') or {}).get('listPrice')
+            if list_cfg:  # a public list price; account prices (offers) are derived from the same base, below it
+                doc[list_cfg.get('field', 'listPrice')] = js_round(base_price * float(list_cfg.get('markup', 1.12)) * 100) / 100
             problems = validate_product(profile, doc)
             if problems:
                 raise ValueError(f"Generated invalid product {sku}: {'; '.join(problems)}")
             products.append(doc)
-            internal[sku] = {'basePrice': (family.get('_basePrice') or 10) * (rec.get('_price') or 1)}
+            internal[sku] = {'basePrice': base_price}
 
     offers: list[dict] = []
     account_data = profile.get('accountData') or {}

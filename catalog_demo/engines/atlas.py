@@ -169,8 +169,8 @@ class AtlasEngine:
     async def _agg(self, coll, pipeline):
         return await (await coll.aggregate(pipeline)).to_list()
 
-    async def keyword_search(self, q: str = '', category=None, filters=None, page: int = 1, page_size: int = 24, after=None, **_):
-        pipeline = keyword_pipeline(self.profile, q=q, category=category, filters=filters, page=page, page_size=page_size, after=after)
+    async def keyword_search(self, q: str = '', category=None, filters=None, page: int = 1, page_size: int = 24, after=None, pins=None, **_):
+        pipeline = keyword_pipeline(self.profile, q=q, category=category, filters=filters, page=page, page_size=page_size, after=after, pins=pins)
         defs = facet_defs(self.profile, category)
         by_family = bool(family_key(self.profile))
         rows = await self._agg(self.families if by_family else self.products, pipeline)
@@ -451,6 +451,36 @@ class AtlasEngine:
         db = await self._writer()
         doc = await db[atp_collection(self.profile)].find_one_and_update(flt, update, return_document=ReturnDocument.AFTER)
         return {'doc': doc, 'operation': {'findOneAndUpdate': {'filter': flt, 'update': update}}} if doc else {'failed': 'onHand'}
+
+    # ------------------------------------ merchandising ------------------------------------
+    # Search rules (pins per query) are read on the request path with the public client; synonyms are read by the
+    # Atlas Search index itself (synonym mapping on the `synonyms` collection). Edits go through the writer.
+
+    async def get_search_rule(self, key: str) -> dict | None:
+        return await self.db['search_rules'].find_one({'_id': key})
+
+    async def list_search_rules(self) -> list[dict]:
+        return await self.db['search_rules'].find({}).sort('_id', 1).to_list()
+
+    async def set_search_rule(self, key: str, query: str, pins: list[str]) -> None:
+        from datetime import datetime, timezone
+        db = await self._writer()
+        if pins:
+            await db['search_rules'].replace_one({'_id': key}, {'_id': key, 'schemaVersion': 1, 'query': query, 'pins': pins,
+                                                              'updatedAt': datetime.now(timezone.utc)}, upsert=True)
+        else:
+            await db['search_rules'].delete_one({'_id': key})
+
+    async def list_synonyms(self) -> list[dict]:
+        return await self.db['synonyms'].find({}).sort('_id', 1).to_list()
+
+    async def add_synonym(self, doc: dict) -> None:
+        db = await self._writer()
+        await db['synonyms'].insert_one(doc)
+
+    async def delete_synonym(self, syn_id: str) -> bool:
+        db = await self._writer()
+        return (await db['synonyms'].delete_one({'_id': syn_id})).deleted_count == 1
 
     # ------------------------------------ cart & checkout ------------------------------------
 

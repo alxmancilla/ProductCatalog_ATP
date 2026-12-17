@@ -9,13 +9,22 @@ const state = {
   explain: localStorage.getItem('explain') !== 'off', lessonClosed: new Set(), explainOpen: true, cartMessage: null,
 };
 
+// Guest checkout: the cart belongs to this browser (a random token), like a guest cart cookie.
+function cartToken() {
+  const k = 'cartToken';
+  let t = localStorage.getItem(k);
+  if (!/^[0-9a-f]{32}$/.test(t || '')) { t = crypto.randomUUID().replace(/-/g, ''); localStorage.setItem(k, t); }
+  return t;
+}
+const headers = () => ({ 'x-demo-persona': state.persona, 'x-cart-token': cartToken() });
+
 async function api(path, params = {}) {
   const u = new URL(path, location.origin);
   for (const [k, v] of Object.entries(params)) {
     if (Array.isArray(v)) v.forEach((x) => u.searchParams.append(k, x));
     else if (v !== undefined && v !== '' && v !== null) u.searchParams.set(k, v);
   }
-  const res = await fetch(u, { headers: { 'x-demo-persona': state.persona } });
+  const res = await fetch(u, { headers: headers() });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.detail || body.error || `Request failed (${res.status})`);
   return body;
@@ -27,7 +36,7 @@ const restrictedLabels = () => state.profile.visibility.restrictedFields.map((f)
 const persona = () => state.profile.personas.find((p) => p.id === state.persona);
 const isAccount = () => !!persona()?.accountFields;
 const hasCart = () => !!state.status?.cart?.enabled;
-const canBuy = () => hasCart() && isAccount();
+const canBuy = () => hasCart() && (isAccount() || !!state.profile.ordering?.guestCheckout);
 
 function fmt(value, format, currency) {
   if (value === undefined || value === null) return '—';
@@ -111,6 +120,7 @@ async function boot() {
     if (state.last) renderResults(state.last);
   });
   $('#glossaryBtn').addEventListener('click', () => openGlossary());
+  $('#merchBtn').addEventListener('click', () => openMerch());
   // Clicking a dotted-underlined term opens its glossary entry (hover shows it as a tooltip).
   document.addEventListener('click', (e) => { const t = e.target.closest('[data-term]'); if (t) openGlossary(t.dataset.term); });
   document.addEventListener('keydown', (e) => { const t = e.target.closest?.('[data-term]'); if (t && e.key === 'Enter') openGlossary(t.dataset.term); });
@@ -127,6 +137,8 @@ async function boot() {
   $('#hoodBtn').addEventListener('click', () => openHood());
   $('#reorderBtn').addEventListener('click', () => openReorder());
   $('#cartBtn').addEventListener('click', () => openCart());
+  $('#quickBtn').addEventListener('click', () => openQuick());
+  $('#quickLabel').textContent = p.ordering?.quickOrder?.label || 'Quick order';
   document.addEventListener('click', (e) => { if (e.target.matches('[data-close]')) e.target.closest('dialog').close(); });
   setupAutocomplete();
   updateAccountUi();
@@ -138,6 +150,7 @@ async function boot() {
 function updateAccountUi() {
   $('#reorderBtn').hidden = !(isAccount() && state.profile.reorder);
   $('#cartBtn').hidden = !canBuy();
+  $('#quickBtn').hidden = !(canBuy() && state.profile.ordering?.quickOrder?.enabled);
   refreshCartCount();
 }
 
@@ -157,6 +170,7 @@ function setPresenter(on) {
   $('#hoodBtn').hidden = !on;
   $('#explainSwitch').hidden = !on;
   $('#glossaryBtn').hidden = !on;
+  $('#merchBtn').hidden = !on || !state.status?.merchandising?.enabled;
   updateRerankSwitch();
   renderLesson();
   if (!on && state.mode !== 'smart') setMode('smart');
@@ -370,6 +384,7 @@ function renderResults(r) {
   $('#results').innerHTML = r.items.map(card).join('');
   if (hasAtp()) loadDeliveryBadges(r.items.map((i) => i.sku));
   $('#results').querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openFamily(b.dataset.open, b.dataset.sku)));
+  $('#results').querySelectorAll('[data-pin]').forEach((b) => b.addEventListener('click', () => pinProduct(b.dataset.pin, !b.dataset.pinned)));
   $('#results').querySelectorAll('[data-fav]').forEach((b) => b.addEventListener('click', () => { toggleFavorite(b.dataset.fav); b.setAttribute('aria-pressed', favorites().has(b.dataset.fav)); b.textContent = favorites().has(b.dataset.fav) ? '★' : '☆'; }));
   const totalPages = Math.ceil((fam ? r.familyTotal : r.total) / 24);
   if ((r.kind === 'keyword') && totalPages > 1) {
@@ -413,11 +428,34 @@ function renderVoyage(r) {
   $('#results').querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openFamily(b.dataset.open, b.dataset.sku)));
 }
 
+/* -------------------------------- pricing -------------------------------- */
+const listField = () => state.profile.pricing?.listPrice?.field;
+const listPrice = (x) => (listField() ? x[listField()] : undefined);
+// Price per tablet / dose / unit, so buyers can compare a 30-count bottle with a 1000-count one.
+function unitPrice(x, price) {
+  const cfg = state.profile.pricing?.unitPrice;
+  if (!cfg || price === undefined || price === null) return '';
+  const n = cfg.countFrom.map((p) => axisValue(x, p)).find((v) => Number(v) > 1);
+  if (!n) return '';
+  const unit = String(axisValue(x, cfg.unitLabelFrom) || cfg.defaultUnit || 'unit').toLowerCase();
+  return `${fmt(price / Number(n), 'currency', x.account?.currency)} / ${unit} · ${n} per pack`;
+}
+const savingPct = (list, mine) => (list && mine < list ? Math.round((1 - mine / list) * 100) : 0);
+
 function priceLine(item) {
+  const lp = listPrice(item);
+  if (lp !== undefined) {  // a store with a public list price: everyone sees it; members see their saving
+    const mine = item.account?.price;
+    const label = state.profile.pricing.listPrice.memberLabel || 'Member price';
+    return mine !== undefined
+      ? `<p class="price-line"><span class="was">${esc(fmt(lp, 'currency'))}</span> <strong>${esc(fmt(mine, 'currency', item.account.currency))}</strong> <span class="save">${esc(label)} · save ${savingPct(lp, mine)}%</span></p>`
+      : `<p class="price-line"><strong>${esc(fmt(lp, 'currency'))}</strong> <span class="muted tiny">Members pay less</span></p>`;
+  }
   if (item.account) {
     const keys = hasAtp() ? ['price'] : ['price', 'inventoryStatus'];
     const show = item.restricted.filter((f) => f.visible && item.account[f.key] !== undefined && keys.includes(f.key));
-    return `<dl class="acct">${show.map((f) => `<div><dt>${esc(f.label)}</dt><dd class="${f.key === 'inventoryStatus' ? `stock ${stockClass(item.account[f.key])}` : ''}">${esc(fmt(item.account[f.key], f.format, item.account.currency))}</dd></div>`).join('')}</dl>`;
+    const per = unitPrice(item, item.account.price);
+    return `<dl class="acct">${show.map((f) => `<div><dt>${esc(f.label)}</dt><dd class="${f.key === 'inventoryStatus' ? `stock ${stockClass(item.account[f.key])}` : ''}">${esc(fmt(item.account[f.key], f.format, item.account.currency))}</dd></div>`).join('')}</dl>${per ? `<p class="muted tiny unit-price">${esc(per)}</p>` : ''}`;
   }
   return `<p class="locked-line">🔒 Sign in as a verified account to see ${esc(restrictedLabels().toLowerCase())}</p>`;
 }
@@ -440,13 +478,15 @@ function card(item) {
   return `<article class="card">
     <div class="card-media">${productImage(item.category)}
       ${isAccount() ? `<button type="button" class="fav" data-fav="${esc(item.productId)}" aria-pressed="${isFav}" aria-label="Save to favorites">${isFav ? '★' : '☆'}</button>` : ''}</div>
-    <div class="card-top"><span class="cat-tag">${esc(catLabel(item.category))}</span>${state.presenter ? `<span class="sku">${esc(item.sku)}</span>` : ''}</div>
+    <div class="card-top"><span class="cat-tag">${esc(catLabel(item.category))}</span>${item.pinned ? '<span class="pin-tag" title="Pinned by a merchandiser for this search">📌 Pinned</span>' : ''}${state.presenter ? `<span class="sku">${esc(item.sku)}</span>` : ''}</div>
     <h3><button type="button" class="title-btn" data-open="${esc(item.productId)}" data-sku="${esc(item.sku)}">${esc(item.title || item.name)}</button></h3>
+    ${state.profile.catalog.ndc && item[state.profile.catalog.ndc.field] ? `<p class="muted tiny ndc">${esc(state.profile.catalog.ndc.label)} ${esc(item[state.profile.catalog.ndc.field])}</p>` : ''}
     ${variants}
     <div class="attrs">${keyAttrs.map((x) => `<span class="pill">${esc(x)}</span>`).join('')}${(item.handlingFlags || []).slice(0, 3).map((f) => `<span class="pill flag">${esc(f)}</span>`).join('')}</div>
     ${why}
     ${hasAtp() ? `<p class="delivery tiny" data-dsku="${esc(item.sku)}"></p>` : ''}
     ${priceLine(item)}
+    ${canPin() ? `<button type="button" class="link tiny pin-btn" data-pin="${esc(item.productId)}" data-pinned="${item.pinned ? 1 : ''}">${item.pinned ? '✕ Unpin' : `📌 Pin for “${esc(state.q)}”`}</button>` : ''}
     ${item.retrievedVia && state.presenter ? `<p class="muted tiny">Retrieved via ${item.retrievedVia.map(esc).join(' + ')}${explaining() && item.retrievedVia.length > 1 ? ` · ${term('rrf', 'found by several searches')}` : ''}</p>` : ''}
   </article>`;
 }
@@ -501,8 +541,14 @@ function renderFamily(f, selectedSku, tab = 'details') {
       }).join('')}</select></label>`).join('');
   const alternatives = f.inStockAlternatives.filter((s) => s !== v.sku && v.account && !isAvailable(v));
   const restricted = `<section class="buy-box">
-      ${v.account
+      ${listPrice(v) !== undefined
+        ? `<div class="price">${esc(fmt(v.account?.price ?? listPrice(v), 'currency'))}<small> ${v.account ? esc(state.profile.pricing.listPrice.memberLabel || 'member price') : 'price'}</small></div>
+           ${v.account && savingPct(listPrice(v), v.account.price) ? `<p class="small"><span class="was">${esc(fmt(listPrice(v), 'currency'))}</span> <span class="save">you save ${savingPct(listPrice(v), v.account.price)}%</span></p>` : ''}
+           ${!v.account ? '<p class="muted tiny">Members pay less: sign in as a loyalty member.</p>' : ''}`
+        : ''}
+      ${listPrice(v) !== undefined ? '' : v.account
         ? `<div class="price">${esc(fmt(v.account.price, 'currency', v.account.currency))}<small> your price</small></div>
+           ${unitPrice(v, v.account.price) ? `<p class="muted small">${esc(unitPrice(v, v.account.price))}</p>` : ''}
            ${hasAtp() ? '' : `<p class="stock ${stockClass(v.account.inventoryStatus)}">${esc(v.account.inventoryStatus)}${v.account.quantityBand ? ` · ${esc(v.account.quantityBand)} on hand` : ''}</p>`}
            ${v.account.effectiveAt ? `<p class="muted tiny">As of ${esc(fmt(v.account.effectiveAt, 'datetime'))}</p>` : ''}`
         : `<p class="locked-line">🔒 ${esc(restrictedLabels())} are visible to verified accounts only.</p>`}
@@ -515,12 +561,12 @@ function renderFamily(f, selectedSku, tab = 'details') {
     </section>`;
   const details = `
       <div class="cols">
-        <section><h3>Selected option</h3>${table([['SKU', v.sku], ...(ext ? [[ext.label, v[ext.field]?.replace(/^0+/, '')]] : []), ['Manufacturer', v.manufacturer], ['Brand / generic', v.brandGenericDesignation], ['Generic name', v.activeIngredient], ['Therapeutic class', v.therapeuticClass], ['Orange Book code (OBC)', v.obc], ['Hazmat', v.hazmat], ['Storage', v.storageCondition], ['Handling', (v.handlingFlags || []).join(', ')]])}</section>
+        <section><h3>Selected option</h3>${table([['SKU', v.sku], ...(state.profile.catalog.ndc ? [[state.profile.catalog.ndc.label, v[state.profile.catalog.ndc.field]]] : []), ...(ext ? [[ext.label, v[ext.field]?.replace(/^0+/, '')]] : []), ['Manufacturer', v.manufacturer], ['Brand / generic', v.brandGenericDesignation], ['Generic name', v.activeIngredient], ['Therapeutic class', v.therapeuticClass], ['Orange Book code (OBC)', v.obc], ['Hazmat', v.hazmat], ['Storage', v.storageCondition], ['Handling', (v.handlingFlags || []).join(', ')]])}</section>
         <section><h3>${esc(f.categoryLabel)} attributes</h3>${table(f.attributeDefs.map((d) => [d.label, v.attributes?.[d.key]]))}</section>
       </div>
       <p class="muted small">${esc(v.description)}</p>`;
   const optionsTable = `<table class="kv variants-table"><thead><tr><th>SKU</th>${f.axes.map((a) => `<th>${esc(a.label)}</th>`).join('')}${v.account ? '<th>Your price</th><th>Availability</th>' : ''}</tr></thead><tbody>
-      ${f.variants.map((x) => `<tr class="${x.sku === v.sku ? 'sel' : ''}"><td><button type="button" class="link" data-pick="${esc(x.sku)}">${esc(x.sku)}</button></td>${f.axes.map((a) => `<td>${esc(axisValue(x, a.key))}</td>`).join('')}${x.account ? `<td>${esc(fmt(x.account.price, 'currency', x.account.currency))}</td><td class="stock ${stockClass(stockText(x))}">${esc(stockText(x))}</td>` : ''}</tr>`).join('')}
+      ${f.variants.map((x) => `<tr class="${x.sku === v.sku ? 'sel' : ''}"><td><button type="button" class="link" data-pick="${esc(x.sku)}">${esc(x.sku)}</button></td>${f.axes.map((a) => `<td>${esc(axisValue(x, a.key))}</td>`).join('')}${x.account ? `<td>${esc(fmt(x.account.price, 'currency', x.account.currency))}${unitPrice(x, x.account.price) ? `<div class="muted tiny">${esc(unitPrice(x, x.account.price).split(' · ')[0])}</div>` : ''}</td><td class="stock ${stockClass(stockText(x))}">${esc(stockText(x))}</td>` : ''}</tr>`).join('')}
     </tbody></table>`;
   const documents = `<ul class="docs">${f.documents.map((d) => `<li><span class="doc-icon" aria-hidden="true">📄</span> ${esc(d)} <span class="muted tiny">(sample — not available in demo)</span></li>`).join('')}</ul>
       <p class="muted small">In production these come from the PIM/DAM and regulatory content sources.</p>`;
@@ -561,9 +607,10 @@ function buyControls(f, v) {
   if (!canBuy()) {
     return `<button type="button" class="primary" disabled aria-describedby="orderReason">${esc(o.label)}</button><p id="orderReason" class="muted tiny">${esc(o.disabledReason)}</p>`;
   }
-  const home = homeStoreName();
-  const modes = pickupStores().length && home
-    ? `<label class="buy-field"><span>How</span><select id="buyMode"><option value="pickup">Pick up at ${esc(home)}</option><option value="ship" selected>${esc(state.profile.fulfillment?.shipLabel || 'Ship to home')}</option></select></label>`
+  const homeId = persona()?.homeStore;
+  const stores = [...pickupStores()].filter((l) => l.onlineEnabled !== false).sort((a, b) => (b.id === homeId) - (a.id === homeId));
+  const modes = stores.length
+    ? `<label class="buy-field"><span>How</span><select id="buyMode">${stores.map((l) => `<option value="pickup:${esc(l.id)}">Pick up at ${esc(l.name)}${l.id === homeId ? ' (your store)' : ''}</option>`).join('')}<option value="ship" selected>${esc(state.profile.fulfillment?.shipLabel || 'Ship to home')}</option></select></label>`
     : '';
   return `<div class="buy-row"><label class="buy-field"><span>Qty</span><input id="buyQty" type="number" min="1" max="99" value="1" inputmode="numeric"></label>${modes}</div>
     <button type="button" class="primary" id="addBtn">${esc(o.label)}</button>
@@ -571,8 +618,9 @@ function buyControls(f, v) {
     ${o.note ? `<p class="muted tiny">${esc(o.note)}</p>` : ''}`;
 }
 
-async function addToCart(sku, qty, mode) {
-  const r = await post('/api/cart/add', { sku, qty, mode });
+async function addToCart(sku, qty, choice) {
+  const [mode, location] = (choice || 'ship').split(':');
+  const r = await post('/api/cart/add', { sku, qty, mode, location: location || '' });
   const ok = !!r.body.ok;
   const box = $('#buyMsg');
   if (box) {
@@ -611,7 +659,7 @@ async function loadDeliveryBadges(skus) {
 async function post(path, params) {
   const u = new URL(path, location.origin);
   Object.entries(params).forEach(([k, v]) => u.searchParams.set(k, v));
-  const res = await fetch(u, { method: 'POST', headers: { 'x-demo-persona': state.persona } });
+  const res = await fetch(u, { method: 'POST', headers: headers() });
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
 
@@ -727,6 +775,8 @@ async function openCart(confirmation = null) {
   const body = c.lines.length
     ? `<table class="kv cart-table"><thead><tr><th>Product</th><th>Fulfilment</th><th>Qty</th><th>Unit</th><th>Total</th><th>Hold</th><th></th></tr></thead><tbody>${rows}</tbody></table>
        <div class="cart-foot"><div><strong>Total ${esc(fmtMoney(c.total, c.currency))}</strong> <span class="muted small">· ${c.count} unit(s) · ${c.lines.length}/${c.maxLines} lines</span>
+         ${c.savings > 0 ? `<p class="small save">You save ${esc(fmtMoney(c.savings, c.currency))} with member prices</p>` : ''}
+         ${c.guest ? '<p class="muted tiny">Guest checkout at list prices. Loyalty members pay less.</p>' : ''}
          ${c.expiredLines.length ? '<p class="small stock bad">A hold expired: remove that line or add it again to check out.</p>' : ''}</div>
          <div class="cart-actions">${state.presenter && state.status.atp?.simulation ? '<button type="button" class="link small" id="expireCart" title="Presenter: move this cart\'s holds into the past">Let holds expire now</button>' : ''}
          <button type="button" class="primary" id="checkoutBtn" ${c.canCheckout ? '' : 'disabled'}>${esc(o.checkoutLabel || 'Checkout')}</button></div></div>
@@ -772,6 +822,83 @@ async function cartAction(act, params) {
   await openCart(act === 'checkout' && ok ? r.body.order : null);
   refreshCartCount();
   if (hasAtp() && state.lastSku && $('#atpBox')) loadAvailability(state.lastSku);
+}
+
+/* ------------------------------- merchandising ------------------------------- */
+// Pins belong to a keyword query, so the link only shows on keyword results for a query (presenter mode).
+const canPin = () => state.presenter && state.status?.merchandising?.enabled && state.q && state.last?.kind === 'keyword';
+
+async function pinProduct(productId, pin) {
+  const r = await post(`/api/merch/${pin ? 'pin' : 'unpin'}`, { q: state.q, productId });
+  await run();
+  if (explaining() || !r.body.ok) {
+    $('#notice').insertAdjacentHTML('afterbegin', `<div class="notice ${r.body.ok ? 'info' : 'warn'} small">${esc(r.body.message || '')}
+      ${explaining() ? `<p class="atp-lesson"><strong>What this shows:</strong> the rule is a document in <code>search_rules</code>. Every search for this query reads it and adds a constant-score clause for the pinned product inside <code>$search</code>, so it leads the results while category and facet filters still apply. No code change, no re-index.</p>` : ''}</div>`);
+  }
+}
+
+async function openMerch() {
+  const dlg = $('#merch');
+  if (!dlg.open) dlg.showModal();
+  let m;
+  try { m = await api('/api/merch'); } catch (e) { $('#merchBody').innerHTML = errorBox(e.message); return; }
+  const msg = state.merchMessage ? `<div class="notice ${state.merchMessage.ok ? 'info' : 'warn'} small">${esc(state.merchMessage.text)}
+      ${explaining() && state.merchMessage.ok && state.merchMessage.kind === 'syn' ? `<p class="atp-lesson"><strong>What this shows:</strong> synonyms are ordinary documents in the <code>synonyms</code> collection. The Atlas Search index's synonym mapping reads that collection, so search changes without a re-index, a deploy or a developer. Run the search again.</p>` : ''}
+      ${state.presenter && state.merchMessage.operation ? opDetails(state.merchMessage.operation) : ''}</div>` : '';
+  state.merchMessage = null;
+  const syn = m.synonyms.map((d) => `<li><span>${d.synonyms.map(esc).join(' = ')}</span> <button type="button" class="link tiny" data-rmsyn="${esc(d._id)}">Remove</button></li>`).join('');
+  const rules = m.rules.length ? m.rules.map((r) => `<li><strong>“${esc(r.query)}”</strong> → ${r.pinned.map((p) => `${esc(p.title)} <button type="button" class="link tiny" data-unpin="${esc(p.productId)}" data-q="${esc(r.query)}">Unpin</button>`).join(', ')}</li>`).join('')
+    : '<li class="muted">No pins yet. In presenter mode, search for something and use “📌 Pin” on a result card.</li>';
+  $('#merchBody').innerHTML = `<div class="dialog-head"><h2 id="merchTitle">Merchandising</h2><button class="close" data-close aria-label="Close">×</button></div>
+    <p class="muted small">What a business user can change without a developer. Both lists are MongoDB collections the search reads directly.</p>
+    ${msg}
+    <div class="cols">
+      <section><h3>Synonyms <span class="muted tiny">(${esc(m.collections.synonyms)})</span></h3>
+        <form id="synForm" class="search-row"><input id="synTerms" placeholder="e.g. flashlight, headlamp" aria-label="New synonym group"><button class="primary small" type="submit">Add</button></form>
+        <ul class="merch-list">${syn}</ul></section>
+      <section><h3>Pinned results <span class="muted tiny">(${esc(m.collections.rules)})</span></h3><ul class="merch-list">${rules}</ul></section>
+    </div>`;
+  $('#synForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const r = await post('/api/merch/synonyms/add', { terms: $('#synTerms').value });
+    state.merchMessage = { ok: !!r.body.ok, text: r.body.message, operation: r.body.operation, kind: 'syn' };
+    openMerch();
+  });
+  $('#merchBody').querySelectorAll('[data-rmsyn]').forEach((b) => b.addEventListener('click', async () => {
+    const r = await post('/api/merch/synonyms/remove', { id: b.dataset.rmsyn });
+    state.merchMessage = { ok: !!r.body.ok, text: r.body.message, operation: r.body.operation, kind: 'syn' };
+    openMerch();
+  }));
+  $('#merchBody').querySelectorAll('[data-unpin]').forEach((b) => b.addEventListener('click', async () => {
+    const r = await post('/api/merch/unpin', { q: b.dataset.q, productId: b.dataset.unpin });
+    state.merchMessage = { ok: !!r.body.ok, text: r.body.message, operation: r.body.operation };
+    openMerch();
+    if (state.q) run();
+  }));
+}
+
+/* -------------------------------- quick order -------------------------------- */
+async function openQuick(prefill = '') {
+  const dlg = $('#quick');
+  if (!dlg.open) dlg.showModal();
+  const q = state.profile.ordering?.quickOrder || {};
+  const sample = prefill || (state.last?.items || []).slice(0, 3).map((i, n) => `${i[state.profile.catalog.ndc?.field] || i.sku}, ${[12, 3, 6][n]}`).join('\n');
+  $('#quickBody').innerHTML = `<div class="dialog-head"><h2 id="quickTitle">⚡ ${esc(q.label || 'Quick order')}</h2><button class="close" data-close aria-label="Close">×</button></div>
+    <p class="muted small">${esc(q.hint || 'One line per item: identifier, quantity.')}</p>
+    <textarea id="quickText" rows="8" spellcheck="false" placeholder="99412-0001-01, 12&#10;MP-100018, 3">${esc(sample)}</textarea>
+    <div class="cart-actions"><button type="button" class="primary" id="quickGo">Check and add</button><span class="muted tiny">Each available line is held like an “${esc(state.profile.ordering?.label || 'Add')}”.</span></div>
+    <div id="quickResult" aria-live="polite"></div>`;
+  $('#quickGo').addEventListener('click', async () => {
+    const r = await post('/api/cart/quick', { text: $('#quickText').value });
+    const rows = (r.body.lines || []).map((x) => `<tr class="${x.ok ? '' : 'expired'}"><td><code>${esc(x.input)}</code></td><td>${esc(x.title || '—')}<div class="muted tiny">${esc(x.sku || '')}</div></td><td>${x.qty ?? ''}</td>
+      <td class="${x.ok ? 'stock ok' : 'stock bad'}">${esc(x.ok ? 'held ✓' : x.error || x.message || 'not added')}</td></tr>`).join('');
+    $('#quickResult').innerHTML = `<div class="notice ${r.body.ok ? 'info' : 'warn'} small">${esc(r.body.message || `Request failed (${r.status})`)}
+        ${explaining() ? `<p class="atp-lesson"><strong>What this shows:</strong> each identifier (NDC, SKU or SAP number) was resolved with an exact indexed lookup; availability for every line came from <em>one</em> <code>$in</code> query on <code>inventory</code>; then each available line was held in its own ${term('transaction', 'transaction')}, so one short line never blocks the rest.</p>` : ''}</div>
+      ${rows ? `<table class="kv cart-table"><thead><tr><th>You typed</th><th>Product</th><th>Qty</th><th>Result</th></tr></thead><tbody>${rows}</tbody></table>` : ''}
+      ${r.body.added ? '<button type="button" class="link" id="quickCart">Open the order →</button>' : ''}`;
+    $('#quickCart')?.addEventListener('click', () => { dlg.close(); openCart(); });
+    refreshCartCount();
+  });
 }
 
 /* ------------------------------- reorder list ------------------------------- */
@@ -836,16 +963,19 @@ async function openHood(sku = state.lastSku || state.last?.items?.[0]?.sku, init
 }
 
 /* ------------------------------ autocomplete ------------------------------ */
-function hideAc() { $('#acList').hidden = true; $('#q').setAttribute('aria-expanded', 'false'); }
+let acSeq = 0;  // bumped on submit and on every keystroke, so a late suggestion response can't reopen the list
+function hideAc() { acSeq++; $('#acList').hidden = true; $('#q').setAttribute('aria-expanded', 'false'); }
 function setupAutocomplete() {
   let t, active = -1;
   const input = $('#q'), list = $('#acList');
   input.addEventListener('input', () => {
     clearTimeout(t);
     if (!['smart', 'keyword'].includes(state.mode) || input.value.trim().length < 2) return hideAc();
+    const seq = ++acSeq;
     t = setTimeout(async () => {
       try {
         const r = await api('/api/autocomplete', { q: input.value });
+        if (seq !== acSeq) return;  // the shopper submitted or kept typing meanwhile
         active = -1;
         if (!r.items.length) return hideAc();
         list.innerHTML = r.items.map((i, n) => `<li role="option" id="ac${n}" data-sku="${esc(i.sku)}"><span>${esc(i.name)}</span><small>${esc(catLabel(i.category))} · ${esc(i.sku)}</small></li>`).join('');

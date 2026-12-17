@@ -79,7 +79,7 @@ Measured on Atlas with 700 synthetic SKUs, Nov 2026:
 
 ## Before presenting
 
-- Run in Atlas mode with Voyage so the badges are green (`DATA_MODE=atlas uv run python -m catalog_demo.server`). If any badge is amber, say the results are simulated.
+- Run in Atlas mode with Voyage so the badges are green (`PROFILE=masters-pharma DATA_MODE=atlas uv run python -m catalog_demo.server`). If any badge is amber, say the results are simulated.
 - The Ask step needs an LLM configured (`LLM_GATEWAY_URL`, `AI_GATEWAY_API_KEY`, `LLM_PROVIDER`, `LLM_MODEL`; see `.env.example`). Without one, it uses a template answer and the badge is amber: say so, or skip it if time is short.
 - Confirm the prospect's preferred company name for the title slide.
 - Full 6-minute demo beats: [`DEMO_SCRIPT.md`](DEMO_SCRIPT.md).

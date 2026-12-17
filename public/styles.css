@@ -234,3 +234,17 @@ abbr.term { text-decoration: underline dotted #4f6bed; text-underline-offset: 2p
 .order-conf h3 { margin: .4rem 0; color: #05603a; }
 .orders ul { margin: .2rem 0; padding-left: 1.1rem; font-size: .85rem; }
 details.op { margin-top: .4rem; } details.op pre { max-height: 40vh; }
+
+/* Pricing, NDC, quick order */
+.price-line { margin: .2rem 0; font-size: .9rem; display: flex; gap: .35rem; align-items: baseline; flex-wrap: wrap; }
+.price-line strong { font-size: 1.05rem; }
+.was { text-decoration: line-through; color: var(--muted); }
+.save { color: #05603a; font-weight: 600; font-size: .8rem; }
+.unit-price { margin: .1rem 0 0; }
+.card .ndc { margin: -.1rem 0 0; font-family: ui-monospace, Menlo, monospace; }
+#quickText { width: 100%; font: .9rem ui-monospace, Menlo, monospace; padding: .6rem; border: 1px solid #b9c4cd; border-radius: 8px; margin: .4rem 0 .6rem; }
+.pin-tag { background: #fff1d6; color: #7a4a00; border-radius: 4px; padding: .1rem .4rem; font-weight: 600; }
+.pin-btn { align-self: flex-start; padding-left: 0; }
+.merch-list { list-style: none; padding: 0; margin: .5rem 0; font-size: .88rem; }
+.merch-list li { padding: .3rem 0; border-bottom: 1px solid #eef1f4; display: flex; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+#synTerms { flex: 1; padding: .45rem .6rem; border: 1px solid #b9c4cd; border-radius: 8px; font: inherit; }

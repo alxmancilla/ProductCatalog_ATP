@@ -27,7 +27,8 @@ async def main():
     profile = load_profile(arg('profile', os.environ.get('PROFILE')))
     sor = profile.get('sourceOfRecord')
     if not sor:
-        sys.exit(f"Profile {profile['id']} defines no sourceOfRecord.")
+        sys.exit(f"Profile {profile['id']} defines no sourceOfRecord: the SAP sync belongs to the Masters profile. "
+                 "Run it with PROFILE=masters-pharma (and MONGODB_DB unset or pointing to the Masters database).")
     file = arg('file', str(Path(profile['_dir']) / 'sap-delta.sample.json'))
     records = json.loads(Path(file).read_text(encoding='utf-8'))['records']
     atlas = (os.environ.get('DATA_MODE') or 'mock') == 'atlas'
